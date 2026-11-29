@@ -18,6 +18,7 @@ function DataTable({
   customFilter = null,
   emptyMessage = 'No matching records found',
   exportFilename = 'export_data.csv',
+  exportColumns = null,
   expandable = false,
   renderChildRow = null,
   defaultExpandedAll = false,
@@ -137,14 +138,16 @@ function DataTable({
   };
 
   const handleExportCSV = () => {
-    if (!data.length) return;
-    const exportCols = columns.filter(c => c.key && c.label && c.key !== 'actions');
+    if (!sortedData.length) return;
+    const exportCols = (Array.isArray(exportColumns) && exportColumns.length > 0)
+      ? exportColumns
+      : columns.filter(c => c.key && c.label && c.key !== 'actions');
     const headerRow = exportCols.map(c => `"${c.label.replace(/"/g, '""')}"`).join(',');
     const rows = sortedData.map(row => {
       return exportCols.map(c => {
-        let val = row[c.key];
+        let val = typeof c.getValue === 'function' ? c.getValue(row) : row[c.key];
         if (val === null || val === undefined) val = '';
-        if (typeof window.formatAppDate === 'function' && (c.key.includes('date') || c.key.includes('_at')) && val) {
+        if (typeof c.getValue !== 'function' && typeof window.formatAppDate === 'function' && c.key && (c.key.includes('date') || c.key.includes('_at')) && val) {
           val = window.formatAppDate(val);
         }
         return `"${String(val).replace(/"/g, '""')}"`;

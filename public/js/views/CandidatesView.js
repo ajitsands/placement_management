@@ -1483,7 +1483,37 @@ function CandidatesView({ state }) {
             return undefined;
           }}
           searchPlaceholder="🔍 Search CPR, Name, Ref No, Status, Phone, Hot List, or Placement..."
-          exportFilename="Candidate_Registry_SaNDS.csv"
+          exportFilename="Candidate Registry.csv"
+          exportColumns={[
+            { key: 'ref_no', label: 'Candidate Ref No' },
+            { key: 'registration_date', label: 'Job Center Reg Date', getValue: r => window.formatAppDate ? window.formatAppDate(r.registration_date || r.created_at) : (r.registration_date || r.created_at || '') },
+            { key: 'full_name', label: 'Full Name' },
+            { key: 'cpr_no', label: 'CPR No' },
+            { key: 'gender', label: 'Gender' },
+            { key: 'education', label: 'Education' },
+            { key: 'date_of_birth', label: 'Date of Birth', getValue: r => r.date_of_birth ? (window.formatAppDate ? window.formatAppDate(r.date_of_birth) : r.date_of_birth) : '' },
+            { key: 'phone', label: 'Phone' },
+            { key: 'email', label: 'Email' },
+            { key: 'center', label: 'Center', getValue: r => r.center || 'Enma Mall' },
+            { key: 'hot_lists', label: 'Hot List', getValue: r => Array.isArray(r.hot_lists) ? r.hot_lists.join(', ') : '' },
+            { key: 'status', label: 'Talent Pool Status', getValue: r => isCandidateIncomplete(r) ? 'Incomplete Profile' : (getCandidateRenewalInfo(r).isAwaitingRenewal ? 'Awaiting Renewal' : (r.status || 'registered')) },
+            { key: 'approved_by_job_center', label: 'Job Center Approved', getValue: r => (r.approved_by_job_center === true || String(r.approved_by_job_center || 'Yes').toLowerCase() === 'yes') ? 'Yes' : 'No' },
+            { key: 'approved_by_tamkeen', label: 'Tamkeen Approved', getValue: r => (r.approved_by_tamkeen === true || String(r.approved_by_tamkeen || '').toLowerCase() === 'yes') ? 'Yes' : 'No' },
+            { key: 'tamkeen_approval_date', label: 'Tamkeen Approval Date', getValue: r => r.tamkeen_approval_date ? (window.formatAppDate ? window.formatAppDate(r.tamkeen_approval_date) : r.tamkeen_approval_date) : '' },
+            { key: 'checklist_completion_pct', label: 'Checklist %', getValue: r => `${r.checklist_completion_pct || 0}%` },
+            { key: 'checklist_items', label: 'Completed Checklist Items', getValue: r => Array.isArray(r.checklist_items) ? r.checklist_items.filter(ci => ci.completed || ci.is_checked).map(ci => ci.title || ci.code).join('; ') : '' },
+            { key: 'documents', label: 'Documents Count', getValue: r => Array.isArray(r.documents) ? r.documents.length : 0 },
+            { key: 'case_manager_name', label: 'Assigned Case Manager(s)', getValue: r => Array.isArray(r.assigned_case_managers) && r.assigned_case_managers.length > 0 ? r.assigned_case_managers.map(cm => cm.name || cm.code || cm.username).join(', ') : (r.case_manager_name || '') },
+            { key: 'company_name', label: 'Employer Company' },
+            { key: 'employer_cr', label: 'Employer CR' },
+            { key: 'position_title', label: 'Position Title' },
+            { key: 'employee_type', label: 'Employee Type' },
+            { key: 'salary_bhd', label: 'Salary (BHD)', getValue: r => r.company_name ? Number(r.salary_bhd || 0).toFixed(3) : '' },
+            { key: 'joining_date', label: 'Joining Date', getValue: r => r.joining_date ? (window.formatAppDate ? window.formatAppDate(r.joining_date) : r.joining_date) : '' },
+            { key: 'mol_certified', label: 'MOL Certified', getValue: r => r.company_name ? (r.mol_certified || 'Yes') : '' },
+            { key: 'long_mol', label: 'Long MOL', getValue: r => r.company_name ? (r.long_mol || 'No') : '' },
+            { key: 'remarks', label: 'Remarks', getValue: r => r.remarks || r.notes || '' }
+          ]}
           emptyMessage="No candidate records match your selected criteria."
         />
       </div>
