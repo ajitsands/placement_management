@@ -1726,16 +1726,33 @@ function EventsView({ state, moduleType = 'training' }) {
                         <label className="form-label" style={{ fontWeight: 700, fontSize: '0.82rem', marginBottom: '0.35rem' }}>
                           Attendance Status *
                         </label>
-                        <select
-                          className="select-control"
-                          value={addAttendeeStatus}
-                          onChange={e => setAddAttendeeStatus(e.target.value)}
-                          style={{ height: '38px', fontSize: '0.84rem', fontWeight: 700 }}
-                        >
-                          {isTraining && <option value="invited">📩 Invited (Default)</option>}
-                          <option value="attended">✓ Attended (Present on-site)</option>
-                          <option value="absent">✕ Absent (Did not attend)</option>
-                        </select>
+                        {isTraining ? (
+                          <select
+                            className="select-control"
+                            value={addAttendeeStatus}
+                            onChange={e => setAddAttendeeStatus(e.target.value)}
+                            style={{ height: '38px', fontSize: '0.84rem', fontWeight: 700 }}
+                          >
+                            <option value="invited">📩 Invited (Default)</option>
+                            <option value="attended">✓ Attended (Present on-site)</option>
+                            <option value="absent">✕ Absent (Did not attend)</option>
+                          </select>
+                        ) : (
+                          <div style={{
+                            height: '38px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            padding: '0 0.75rem',
+                            borderRadius: 'var(--radius-sm, 6px)',
+                            background: 'rgba(16, 185, 129, 0.1)',
+                            border: '1px solid rgba(16, 185, 129, 0.35)',
+                            color: '#059669',
+                            fontWeight: 800,
+                            fontSize: '0.84rem'
+                          }}>
+                            ✓ Attended (Default)
+                          </div>
+                        )}
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.45rem' }}>
                           Status applied to all {selectedCandidateIds.length > 0 ? selectedCandidateIds.length : ''} selected candidate(s).
                         </div>
@@ -1849,7 +1866,7 @@ function EventsView({ state, moduleType = 'training' }) {
                         const rawSt = String(att.status || '').toLowerCase();
                         const displayStatus = isTraining
                           ? (['invited', 'attended', 'absent'].includes(rawSt) ? rawSt : 'invited')
-                          : (['attended', 'absent'].includes(rawSt) ? rawSt : 'attended');
+                          : 'attended';
                         const attColor = 
                           displayStatus === 'attended' ? '#10b981' :
                           displayStatus === 'invited' ? '#7c3aed' :
@@ -1923,23 +1940,39 @@ function EventsView({ state, moduleType = 'training' }) {
                             </td>
 
                             <td style={{ padding: '0.65rem 0.75rem' }}>
-                              <select
-                                className="select-control"
-                                value={displayStatus}
-                                onChange={e => handleUpdateAttendeeStatus(att.candidate_id, e.target.value)}
-                                style={{
-                                  padding: '0.2rem 0.45rem',
-                                  fontSize: '0.75rem',
-                                  fontWeight: 700,
-                                  height: '28px',
-                                  color: attColor,
-                                  borderColor: `${attColor}60`
-                                }}
-                              >
-                                {isTraining && <option value="invited">📩 Invited</option>}
-                                <option value="attended">✓ Attended</option>
-                                <option value="absent">✕ Absent</option>
-                              </select>
+                              {isTraining ? (
+                                <select
+                                  className="select-control"
+                                  value={displayStatus}
+                                  onChange={e => handleUpdateAttendeeStatus(att.candidate_id, e.target.value)}
+                                  style={{
+                                    padding: '0.2rem 0.45rem',
+                                    fontSize: '0.75rem',
+                                    fontWeight: 700,
+                                    height: '28px',
+                                    color: attColor,
+                                    borderColor: `${attColor}60`
+                                  }}
+                                >
+                                  <option value="invited">📩 Invited</option>
+                                  <option value="attended">✓ Attended</option>
+                                  <option value="absent">✕ Absent</option>
+                                </select>
+                              ) : (
+                                <span
+                                  className="badge badge-success"
+                                  style={{
+                                    fontSize: '0.74rem',
+                                    fontWeight: 800,
+                                    padding: '0.2rem 0.55rem',
+                                    background: 'rgba(16, 185, 129, 0.14)',
+                                    color: '#059669',
+                                    border: '1px solid rgba(16, 185, 129, 0.35)'
+                                  }}
+                                >
+                                  ✓ Attended
+                                </span>
+                              )}
                             </td>
 
                             <td style={{ padding: '0.65rem 0.75rem', color: 'var(--text-secondary)', fontSize: '0.75rem', maxWidth: '300px', wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>
@@ -1971,8 +2004,10 @@ function EventsView({ state, moduleType = 'training' }) {
                 {isTraining && (
                   <span>Invited: <strong style={{ color: '#7c3aed' }}>{attendeesList.filter(a => String(a.status || '').toLowerCase() === 'invited').length}</strong></span>
                 )}
-                <span>Attended: <strong style={{ color: '#10b981' }}>{attendeesList.filter(a => (a.status ? String(a.status).toLowerCase() : 'attended') === 'attended').length}</strong></span>
-                <span>Absent: <strong style={{ color: '#ef4444' }}>{attendeesList.filter(a => String(a.status || '').toLowerCase() === 'absent').length}</strong></span>
+                <span>Attended: <strong style={{ color: '#10b981' }}>{attendeesList.filter(a => !isTraining || (a.status ? String(a.status).toLowerCase() : 'attended') === 'attended').length}</strong></span>
+                {isTraining && (
+                  <span>Absent: <strong style={{ color: '#ef4444' }}>{attendeesList.filter(a => String(a.status || '').toLowerCase() === 'absent').length}</strong></span>
+                )}
               </div>
               <button className="btn btn-outline btn-sm" onClick={() => setIsAttendeesModalOpen(false)}>
                 Close Studio

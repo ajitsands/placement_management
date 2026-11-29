@@ -146,6 +146,9 @@ class EventController {
         $notes = !empty($data['notes']) ? trim($data['notes']) : null;
         $user = Auth::getCurrentUser();
         $event = Event::find($eventId);
+        if ($event && strtolower((string)($event['module_type'] ?? '')) === 'career_fair') {
+            $status = 'attended';
+        }
 
         $records = [];
         foreach ($candidateIds as $candidateId) {
