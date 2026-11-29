@@ -722,6 +722,7 @@ function MilestonesView({ state }) {
           employer_cr: employerCr,
           case_manager_id: cmId,
           case_manager_name: cmName,
+          assigned_case_managers: Array.isArray(cand?.assigned_case_managers) ? cand.assigned_case_managers : (Array.isArray(m.assigned_case_managers) ? m.assigned_case_managers : []),
           target_date: target,
           days_remaining: days,
           claim_id: claimId,
@@ -739,8 +740,25 @@ function MilestonesView({ state }) {
   }, [milestones, claims, payments, candidateMap]);
 
   // Helper to check if a milestone belongs to the logged-in Case Manager
+  const isUserMatch = (cm) => {
+    if (!cm || !currentUser) return false;
+    if (cm.id && currentUser.id && Number(cm.id) === Number(currentUser.id)) return true;
+    const myCode = String(currentUser.case_manager_code || '').trim().toLowerCase();
+    const myFull = String(currentUser.full_name || '').trim().toLowerCase();
+    const myUser = String(currentUser.username || '').trim().toLowerCase();
+    const cmName = String(cm.name || cm.full_name || '').trim().toLowerCase();
+    const cmUser = String(cm.username || '').trim().toLowerCase();
+    const cmCode = String(cm.code || cm.case_manager_code || '').trim().toLowerCase();
+    if (myUser && (cmUser === myUser || cmName === myUser)) return true;
+    if (myFull && (cmName === myFull || cmUser === myFull)) return true;
+    if (myCode && (cmCode === myCode || cmName === myCode)) return true;
+    return false;
+  };
+
   const isMine = (m) => {
     if (!currentUser) return false;
+    const assigned = Array.isArray(m.assigned_case_managers) ? m.assigned_case_managers : [];
+    if (assigned.length > 0 && assigned.some(isUserMatch)) return true;
     if (m.case_manager_id && currentUser.id && Number(m.case_manager_id) === Number(currentUser.id)) return true;
     const cmName = String(m.case_manager_name || '').trim().toLowerCase();
     const myCode = String(currentUser.case_manager_code || '').trim().toLowerCase();
