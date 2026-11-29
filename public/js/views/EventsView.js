@@ -576,7 +576,7 @@ function EventsView({ state, moduleType = 'training' }) {
 
   return (
     <div className="view-container">
-      {/* Talent & Workforce Events Module Switcher */}
+      {/* Workforce Events Module Switcher */}
       <div style={{
         display: 'inline-flex',
         alignItems: 'center',
@@ -588,29 +588,6 @@ function EventsView({ state, moduleType = 'training' }) {
         gap: '4px',
         boxShadow: 'var(--shadow-sm)'
       }}>
-        <button
-          type="button"
-          onClick={() => window.AppStore.setActiveTab('candidates')}
-          style={{
-            padding: '0.4rem 0.85rem',
-            borderRadius: 'var(--radius-sm)',
-            border: 'none',
-            background: 'transparent',
-            color: 'var(--text-secondary)',
-            fontWeight: 700,
-            fontSize: '0.82rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.45rem',
-            transition: 'var(--transition)'
-          }}
-          title="Return to Candidates Talent Pool"
-        >
-          <span>👥</span>
-          <span>Candidates Talent Pool</span>
-        </button>
-
         <button
           type="button"
           onClick={() => isTraining ? null : window.AppStore.setActiveTab('training')}
