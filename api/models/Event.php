@@ -168,8 +168,8 @@ class Event {
                 if (($ev['status'] ?? '') === 'completed' && !empty($store['event_attendees'])) {
                     foreach ($store['event_attendees'] as &$att) {
                         if ((int)$att['event_id'] === $id) {
-                            $attSt = strtolower((string)($att['status'] ?? ''));
-                            if ($attSt === 'invited' || $attSt === 'registered') {
+                            $attSt = strtolower(trim((string)($att['status'] ?? '')));
+                            if ($attSt === 'invited' || $attSt === 'registered' || $attSt === '') {
                                 $att['status'] = 'absent';
                                 $att['updated_at'] = date('Y-m-d H:i:s');
                             }

@@ -355,7 +355,7 @@ class Database {
                 `id` INT AUTO_INCREMENT PRIMARY KEY,
                 `event_id` INT NOT NULL,
                 `candidate_id` INT NOT NULL,
-                `status` ENUM('registered', 'attended', 'absent', 'cancelled') NOT NULL DEFAULT 'attended',
+                `status` ENUM('invited', 'registered', 'attended', 'absent', 'cancelled') NOT NULL DEFAULT 'attended',
                 `attended_at` DATETIME NULL,
                 `notes` TEXT NULL,
                 `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -365,6 +365,16 @@ class Database {
                 INDEX `idx_ea_candidate` (`candidate_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         ");
+
+        // Ensure existing event_attendees.status ENUM includes 'invited'
+        try {
+            $col = $pdo->query("SHOW COLUMNS FROM `event_attendees` LIKE 'status'")->fetch();
+            if ($col && isset($col['Type']) && stripos($col['Type'], "'invited'") === false) {
+                $pdo->exec("ALTER TABLE `event_attendees` MODIFY COLUMN `status` ENUM('invited', 'registered', 'attended', 'absent', 'cancelled') NOT NULL DEFAULT 'attended'");
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal if column already updated
+        }
     }
 
     private static function ensureInterviewTables(PDO $pdo): void {
