@@ -113,11 +113,14 @@ class CandidateController {
         $newCandidate = Candidate::create($data, $defaultCaseManager);
         $hasPlacement = !empty($newCandidate['company_name']);
 
-        // If candidate registered from Training or Career Fair Event Studio, automatically record attendance
+        // If candidate registered from Training or Career Fair Event Studio, automatically link to event
         if (!empty($data['event_id'])) {
             $eventId = (int)$data['event_id'];
+            $eventObj = \App\Models\Event::find($eventId);
+            $evModule = strtolower((string)($eventObj['module_type'] ?? 'training'));
+            $defaultEvStatus = ($evModule === 'training') ? 'invited' : 'attended';
             $eventNotes = "Registered at " . ($newCandidate['center'] ?? 'event');
-            \App\Models\Event::addAttendee($eventId, (int)$newCandidate['id'], 'attended', $eventNotes);
+            \App\Models\Event::addAttendee($eventId, (int)$newCandidate['id'], $defaultEvStatus, $eventNotes);
         }
 
         // Log candidate registration action

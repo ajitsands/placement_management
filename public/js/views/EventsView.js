@@ -1845,10 +1845,14 @@ function EventsView({ state, moduleType = 'training' }) {
                     </thead>
                     <tbody>
                       {attendeesList.map((att, idx) => {
+                        const rawSt = String(att.status || '').toLowerCase();
+                        const displayStatus = isTraining
+                          ? (['invited', 'attended', 'absent'].includes(rawSt) ? rawSt : 'invited')
+                          : (['attended', 'absent'].includes(rawSt) ? rawSt : 'attended');
                         const attColor = 
-                          att.status === 'attended' ? '#10b981' :
-                          att.status === 'invited' ? '#7c3aed' :
-                          att.status === 'absent' ? '#ef4444' : '#0284c7';
+                          displayStatus === 'attended' ? '#10b981' :
+                          displayStatus === 'invited' ? '#7c3aed' :
+                          displayStatus === 'absent' ? '#ef4444' : '#0284c7';
 
                         return (
                           <tr key={att.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
@@ -1920,7 +1924,7 @@ function EventsView({ state, moduleType = 'training' }) {
                             <td style={{ padding: '0.65rem 0.75rem' }}>
                               <select
                                 className="select-control"
-                                value={att.status || 'attended'}
+                                value={displayStatus}
                                 onChange={e => handleUpdateAttendeeStatus(att.candidate_id, e.target.value)}
                                 style={{
                                   padding: '0.2rem 0.45rem',
@@ -1931,8 +1935,8 @@ function EventsView({ state, moduleType = 'training' }) {
                                   borderColor: `${attColor}60`
                                 }}
                               >
-                                <option value="attended">✓ Attended</option>
                                 {isTraining && <option value="invited">📩 Invited</option>}
+                                <option value="attended">✓ Attended</option>
                                 <option value="absent">✕ Absent</option>
                               </select>
                             </td>

@@ -219,23 +219,41 @@ class Event {
         $attendees = $store['event_attendees'] ?? [];
         $candidates = $store['candidates'] ?? [];
 
+        $eventModule = 'training';
+        foreach ($store['events'] ?? [] as $ev) {
+            if ((int)$ev['id'] === $eventId) {
+                $eventModule = strtolower((string)($ev['module_type'] ?? 'training'));
+                break;
+            }
+        }
+
         // Build candidate lookup map
         $candMap = [];
         foreach ($candidates as $c) {
             $candMap[(int)$c['id']] = $c;
         }
 
+        $seenCandIds = [];
         $eventAttendees = [];
         foreach ($attendees as $att) {
             if ((int)$att['event_id'] === $eventId) {
                 $candId = (int)$att['candidate_id'];
+                if (isset($seenCandIds[$candId])) {
+                    continue;
+                }
+                $seenCandIds[$candId] = true;
                 $cand = $candMap[$candId] ?? null;
+
+                $rawAttStatus = strtolower((string)($att['status'] ?? ($eventModule === 'training' ? 'invited' : 'attended')));
+                if ($eventModule === 'training' && $rawAttStatus === 'registered') {
+                    $rawAttStatus = 'invited';
+                }
 
                 $eventAttendees[] = [
                     'id'                => (int)$att['id'],
                     'event_id'          => $eventId,
                     'candidate_id'      => $candId,
-                    'status'            => $att['status'] ?? 'attended',
+                    'status'            => $rawAttStatus,
                     'attended_at'       => $att['attended_at'] ?? $att['created_at'] ?? date('Y-m-d H:i:s'),
                     'notes'             => $att['notes'] ?? '',
                     'created_at'        => $att['created_at'] ?? date('Y-m-d H:i:s'),
