@@ -29,7 +29,7 @@ function EventsView({ state, moduleType = 'training' }) {
   const [selectedCandidateIds, setSelectedCandidateIds] = useState([]);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const multiSelectRef = useRef(null);
-  const [addAttendeeStatus, setAddAttendeeStatus] = useState('attended');
+  const [addAttendeeStatus, setAddAttendeeStatus] = useState(isTraining ? 'invited' : 'attended');
   const [addAttendeeNotes, setAddAttendeeNotes] = useState('');
   const [savingAttendee, setSavingAttendee] = useState(false);
   const [exportingEventId, setExportingEventId] = useState(null);
@@ -1004,7 +1004,7 @@ function EventsView({ state, moduleType = 'training' }) {
                       setIsAddExistingOpen(true);
                       setCandSearchQuery('');
                       setSelectedCandidateIds([]);
-                      setAddAttendeeStatus('attended');
+                      setAddAttendeeStatus(isTraining ? 'invited' : 'attended');
                       setIsDropdownOpen(false);
                     }}
                   >
@@ -1731,8 +1731,8 @@ function EventsView({ state, moduleType = 'training' }) {
                           onChange={e => setAddAttendeeStatus(e.target.value)}
                           style={{ height: '38px', fontSize: '0.84rem', fontWeight: 700 }}
                         >
+                          {isTraining && <option value="invited">📩 Invited (Default)</option>}
                           <option value="attended">✓ Attended (Present on-site)</option>
-                          {isTraining && <option value="invited">📩 Invited</option>}
                           <option value="absent">✕ Absent (Did not attend)</option>
                         </select>
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.45rem' }}>

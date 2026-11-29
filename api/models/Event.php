@@ -279,15 +279,17 @@ class Event {
             ? strtolower($status) 
             : 'attended';
 
-        // Check if candidate already registered in event
+        // Check if candidate already registered in event (never create duplicate row)
         foreach ($store['event_attendees'] as &$att) {
             if ((int)$att['event_id'] === $eventId && (int)$att['candidate_id'] === $candidateId) {
-                $att['status'] = $status;
+                $existingSt = strtolower((string)($att['status'] ?? ''));
+                // Do not downgrade an already Attended candidate back to Invited
+                $att['status'] = ($existingSt === 'attended' && $status === 'invited') ? 'attended' : $status;
                 if ($notes !== null) {
                     $att['notes'] = trim($notes);
                 }
                 $att['updated_at'] = date('Y-m-d H:i:s');
-                if ($status === 'attended' && empty($att['attended_at'])) {
+                if ($att['status'] === 'attended' && empty($att['attended_at'])) {
                     $att['attended_at'] = date('Y-m-d H:i:s');
                 }
                 Database::saveStore($store);
@@ -398,12 +400,14 @@ class Event {
 
             foreach ($store['event_attendees'] as &$att) {
                 if ((int)$att['event_id'] === $eventId && (int)$att['candidate_id'] === $candidateId) {
-                    $att['status'] = $status;
+                    $existingSt = strtolower((string)($att['status'] ?? ''));
+                    // Do not downgrade an already Attended candidate back to Invited
+                    $att['status'] = ($existingSt === 'attended' && $status === 'invited') ? 'attended' : $status;
                     if ($notes !== null && trim($notes) !== '') {
                         $att['notes'] = trim($notes);
                     }
                     $att['updated_at'] = $now;
-                    if ($status === 'attended' && empty($att['attended_at'])) {
+                    if ($att['status'] === 'attended' && empty($att['attended_at'])) {
                         $att['attended_at'] = $now;
                     }
                     $updatedExisting = true;
