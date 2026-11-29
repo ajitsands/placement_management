@@ -6,7 +6,7 @@
 function JobsView({ state }) {
   const { jobs = [], candidates = [], settings = {}, currentUser, caseManagers = [], users = [] } = state;
   const currency = settings.currency || 'BHD';
-  const { useState, useMemo } = React;
+  const { useState, useMemo, useEffect } = React;
   const SearchableSelect = window.SearchableSelect;
   const isAdminOrSuper = currentUser?.role === 'superadmin' || currentUser?.role === 'admin';
 
