@@ -164,6 +164,20 @@ class Event {
                 }
                 $ev['updated_at'] = date('Y-m-d H:i:s');
 
+                // When an event is marked completed, move all invited/non-attended candidates to absent
+                if (($ev['status'] ?? '') === 'completed' && !empty($store['event_attendees'])) {
+                    foreach ($store['event_attendees'] as &$att) {
+                        if ((int)$att['event_id'] === $id) {
+                            $attSt = strtolower((string)($att['status'] ?? ''));
+                            if ($attSt === 'invited' || $attSt === 'registered') {
+                                $att['status'] = 'absent';
+                                $att['updated_at'] = date('Y-m-d H:i:s');
+                            }
+                        }
+                    }
+                    unset($att);
+                }
+
                 Database::saveStore($store);
 
                 $attendees = self::getAttendees($id);

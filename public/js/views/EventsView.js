@@ -278,7 +278,15 @@ function EventsView({ state, moduleType = 'training' }) {
   const handleToggleEventStatus = async (event, newStatus) => {
     try {
       await window.api.events.update(event.id, { status: newStatus });
-      window.AppStore.showNotification(`Event marked as ${newStatus === 'completed' ? 'Completed' : 'Active'}`, 'success');
+      window.AppStore.showNotification(
+        newStatus === 'completed' && isTraining
+          ? 'Event marked as Completed. Invited candidates not marked Attended were moved to Absent.'
+          : `Event marked as ${newStatus === 'completed' ? 'Completed' : 'Active'}`,
+        'success'
+      );
+      if (attendeesEvent && Number(attendeesEvent.id) === Number(event.id)) {
+        await loadAttendees(event.id, true);
+      }
       await window.AppStore.refreshData();
     } catch (err) {
       window.AppStore.showNotification('Error updating event status: ' + err.message, 'error');
@@ -1136,9 +1144,24 @@ function EventsView({ state, moduleType = 'training' }) {
                     </div>
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                      <label className="form-label" style={{ fontWeight: 700, fontSize: '0.8rem', margin: 0 }}>
-                        Manual Entry / Preview Ref Nos (one per line or comma-separated)
-                      </label>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <label className="form-label" style={{ fontWeight: 700, fontSize: '0.8rem', margin: 0 }}>
+                          Manual Entry / Preview Ref Nos (one per line or comma-separated)
+                        </label>
+                        {isTraining && (
+                          <select
+                            className="select-control"
+                            value={importTargetStatus}
+                            onChange={e => setImportTargetStatus(e.target.value)}
+                            style={{ width: 'auto', padding: '0.2rem 0.55rem', fontSize: '0.78rem', fontWeight: 700 }}
+                            title="Target status for imported/manual candidates"
+                          >
+                            <option value="invited">📩 Invited</option>
+                            <option value="attended">✓ Attended</option>
+                            <option value="absent">✕ Absent</option>
+                          </select>
+                        )}
+                      </div>
                       <textarea
                         className="input-control"
                         rows="4"
@@ -1166,7 +1189,7 @@ function EventsView({ state, moduleType = 'training' }) {
                     >
                       {importingRefs
                         ? 'Processing...'
-                        : `✓ Link as ${importTargetStatus === 'invited' ? 'Invited' : 'Attended'}`}
+                        : `✓ Link as ${importTargetStatus === 'invited' ? 'Invited' : (importTargetStatus === 'absent' ? 'Absent' : 'Attended')}`}
                     </button>
                   </div>
 
@@ -1733,7 +1756,6 @@ function EventsView({ state, moduleType = 'training' }) {
                         >
                           <option value="attended">✓ Attended (Present on-site)</option>
                           {isTraining && <option value="invited">📩 Invited</option>}
-                          {isTraining && <option value="registered">⏳ Registered (RSVP confirmed)</option>}
                           <option value="absent">✕ Absent (Did not attend)</option>
                         </select>
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.45rem' }}>
@@ -1934,7 +1956,6 @@ function EventsView({ state, moduleType = 'training' }) {
                               >
                                 <option value="attended">✓ Attended</option>
                                 {isTraining && <option value="invited">📩 Invited</option>}
-                                {isTraining && <option value="registered">⏳ Registered</option>}
                                 <option value="absent">✕ Absent</option>
                               </select>
                             </td>
@@ -1969,12 +1990,7 @@ function EventsView({ state, moduleType = 'training' }) {
                   <span>Invited: <strong style={{ color: '#7c3aed' }}>{attendeesList.filter(a => String(a.status || '').toLowerCase() === 'invited').length}</strong></span>
                 )}
                 <span>Attended: <strong style={{ color: '#10b981' }}>{attendeesList.filter(a => (a.status ? String(a.status).toLowerCase() : 'attended') === 'attended').length}</strong></span>
-                {isTraining && (
-                  <span>Registered: <strong style={{ color: '#0284c7' }}>{attendeesList.filter(a => String(a.status || '').toLowerCase() === 'registered').length}</strong></span>
-                )}
-                {attendeesList.some(a => String(a.status || '').toLowerCase() === 'absent') && (
-                  <span>Absent: <strong style={{ color: '#ef4444' }}>{attendeesList.filter(a => String(a.status || '').toLowerCase() === 'absent').length}</strong></span>
-                )}
+                <span>Absent: <strong style={{ color: '#ef4444' }}>{attendeesList.filter(a => String(a.status || '').toLowerCase() === 'absent').length}</strong></span>
               </div>
               <button className="btn btn-outline btn-sm" onClick={() => setIsAttendeesModalOpen(false)}>
                 Close Studio
