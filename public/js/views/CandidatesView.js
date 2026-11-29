@@ -496,6 +496,30 @@ function CandidatesView({ state }) {
               <div><strong>Center:</strong> 🏬 {row.center || 'Enma Mall'}</div>
               <div><strong>Case Manager:</strong> {row.case_manager_name || 'System Assigned'}</div>
               <div><strong>Documents Vault:</strong> {docs.length} uploaded file(s)</div>
+              {Array.isArray(row.hot_lists) && row.hot_lists.length > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                  <strong>Hot List:</strong>
+                  {row.hot_lists.map((tag, idx) => (
+                    <span
+                      key={idx}
+                      style={{
+                        fontSize: '0.68rem',
+                        fontWeight: 700,
+                        padding: '0.06rem 0.4rem',
+                        borderRadius: '999px',
+                        background: 'rgba(249, 115, 22, 0.12)',
+                        color: '#c2410c',
+                        border: '1px solid rgba(249, 115, 22, 0.3)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '2px'
+                      }}
+                    >
+                      🔥 {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
               {row.remarks && <div><strong>Remarks:</strong> <em>{row.remarks}</em></div>}
               <div style={{ marginTop: '0.35rem' }}>
                 <button
@@ -749,6 +773,30 @@ function CandidatesView({ state }) {
                     {window.calculateAge(row.date_of_birth)}y
                   </span>
                 )}
+              </div>
+            )}
+            {Array.isArray(row.hot_lists) && row.hot_lists.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', marginTop: '4px' }}>
+                {row.hot_lists.map((tag, idx) => (
+                  <span
+                    key={idx}
+                    style={{
+                      fontSize: '0.67rem',
+                      fontWeight: 700,
+                      padding: '0.06rem 0.42rem',
+                      borderRadius: '999px',
+                      background: 'rgba(249, 115, 22, 0.12)',
+                      color: '#c2410c',
+                      border: '1px solid rgba(249, 115, 22, 0.3)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '2px',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    🔥 {tag}
+                  </span>
+                ))}
               </div>
             )}
           </div>
