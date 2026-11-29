@@ -130,7 +130,7 @@ class JobController {
         $actorName = $user['full_name'] ?? ($user['username'] ?? 'System');
         $updated = Job::assignCandidates($id, $candidateIds, $markSent, $actorName);
 
-        AuditLog::log(
+        \App\Models\AuditLog::log(
             $markSent ? 'JOB_CANDIDATES_SENT_TO_EMPLOYER' : 'JOB_CANDIDATES_ASSIGNED',
             'job',
             $id,
