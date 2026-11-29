@@ -456,7 +456,7 @@ function NewCandidateModal({ state, initialCenter, eventId, onCandidateCreated, 
         }
       }
       window.AppStore.closeModal();
-      await window.AppStore.refreshData();
+      window.AppStore.refreshData(true);
     } catch (err) {
       window.AppStore.showNotification(`Error ${isEdit ? 'updating' : 'registering'} candidate: ` + err.message, 'error');
     } finally {
@@ -1282,7 +1282,7 @@ function LinkPlacementModal({ state, candidate: initialCandidate, job: initialJo
       });
       window.AppStore.showNotification(`Placement linked to ${form.company_name} with automated milestones!`, 'success');
       window.AppStore.closeModal();
-      await window.AppStore.refreshData();
+      window.AppStore.refreshData(true);
     } catch (err) {
       window.AppStore.showNotification('Error linking placement: ' + err.message, 'error');
     } finally {
@@ -1933,7 +1933,7 @@ function BatchPlacementModal({ state, initialJobId, initialJob, initialCandidate
 
       window.AppStore.showNotification(`Successfully placed ${allocations.length} candidate(s) to ${selectedJob.company_name}! Automated milestone gates created based on joining date.`, 'success');
       window.AppStore.closeModal();
-      await window.AppStore.refreshData();
+      window.AppStore.refreshData(true);
     } catch (err) {
       console.error('Batch placement error:', err);
       window.AppStore.showNotification('Error creating batch placements: ' + (err.message || 'Server error'), 'error');
@@ -3113,11 +3113,25 @@ function JobModal({ state, job }) {
       };
 
       if (isEditing) {
-        const updated = await window.api.jobs.update(job.id, payload);
-        if (updated && window.AppStore) {
+        const res = await window.api.jobs.update(job.id, payload);
+        const updatedJob = (res && res.data && res.data.id) ? res.data : res;
+        if (window.AppStore) {
           const curJobs = window.AppStore.getState().jobs || [];
           window.AppStore.setState({
-            jobs: curJobs.map(j => (j.id === job.id ? { ...j, ...updated, ...payload } : j))
+            jobs: curJobs.map(j => {
+              if (Number(j.id) !== Number(job.id)) return j;
+              const merged = { ...j, ...payload, ...(updatedJob && typeof updatedJob === 'object' ? updatedJob : {}) };
+              const placed = parseInt(merged.placed_count, 10) || 0;
+              const total = parseInt(merged.vacancies_count, 10) || 1;
+              if (updatedJob?.vacancies_remaining === undefined) {
+                merged.vacancies_remaining = Math.max(0, total - placed);
+              }
+              if (updatedJob?.computed_status === undefined) {
+                const st = String(merged.status || 'active').toLowerCase();
+                merged.computed_status = (merged.vacancies_remaining === 0 && (st === 'active' || st === 'open')) ? 'filled' : st;
+              }
+              return merged;
+            })
           });
         }
         window.AppStore.showNotification(`Job opening '${form.position_title}' updated successfully!`, 'success');
@@ -3139,7 +3153,7 @@ function JobModal({ state, job }) {
       }
 
       window.AppStore.closeModal();
-      await window.AppStore.refreshData();
+      window.AppStore.refreshData(true);
     } catch (err) {
       window.AppStore.showNotification('Error saving job: ' + err.message, 'error');
     } finally {
@@ -3593,7 +3607,7 @@ function UpdateStatusModal({ state, candidate }) {
       await window.api.candidates.updateStatus(candidate.id, status, remarks);
       window.AppStore.showNotification(`Candidate status updated to '${status.toUpperCase()}'!`, 'success');
       window.AppStore.closeModal();
-      await window.AppStore.refreshData();
+      window.AppStore.refreshData(true);
     } catch (err) {
       window.AppStore.showNotification('Error updating status: ' + err.message, 'error');
     } finally {
@@ -4128,7 +4142,7 @@ function CandidateChecklistModal({ state, candidate: initialCandidate }) {
       await window.api.candidates.updateChecklist(liveCandidate.id, Array.from(checkedItems));
       window.AppStore.showNotification(`Checklist updated: ${liveCandidate.full_name} is now ${checklistEval.percentage}% compliant!`, 'success');
       window.AppStore.closeModal();
-      await window.AppStore.refreshData();
+      window.AppStore.refreshData(true);
     } catch (err) {
       window.AppStore.showNotification('Failed to update checklist: ' + err.message, 'error');
     } finally {
@@ -4979,7 +4993,7 @@ function NewClaimModal({ state, initialProps = {} }) {
         'success'
       );
       window.AppStore.closeModal();
-      await window.AppStore.refreshData();
+      window.AppStore.refreshData(true);
     } catch (err) {
       window.AppStore.showNotification('Error filing claim: ' + err.message, 'error');
     } finally {
@@ -5626,7 +5640,7 @@ function NewPaymentModal({ state, initialProps = {} }) {
       });
       window.AppStore.showNotification(`Payment of ${currency} ${Number(form.amount_paid_bhd).toFixed(3)} recorded!`, 'success');
       window.AppStore.closeModal();
-      await window.AppStore.refreshData();
+      window.AppStore.refreshData(true);
     } catch (err) {
       window.AppStore.showNotification('Error recording payment: ' + err.message, 'error');
     } finally {
@@ -6450,7 +6464,7 @@ function NewDisputeModal({ state, initialProps = {} }) {
         'warning'
       );
       window.AppStore.closeModal();
-      await window.AppStore.refreshData();
+      window.AppStore.refreshData(true);
     } catch (err) {
       window.AppStore.showNotification('Error filing dispute: ' + err.message, 'error');
     } finally {
@@ -7063,7 +7077,7 @@ function DisputeDetailsModal({ state, initialProps = {} }) {
       });
       window.AppStore.showNotification('Dispute details updated successfully', 'success');
       window.AppStore.closeModal();
-      await window.AppStore.refreshData();
+      window.AppStore.refreshData(true);
     } catch (err) {
       window.AppStore.showNotification('Failed to update dispute: ' + err.message, 'error');
     } finally {
@@ -7938,7 +7952,7 @@ function EditUserModal({ state, user }) {
 
       window.AppStore.showNotification(`User '${updated.full_name}' (@${updated.username}) updated successfully!`, 'success');
       window.AppStore.closeModal();
-      await window.AppStore.refreshData();
+      window.AppStore.refreshData(true);
     } catch (err) {
       window.AppStore.showNotification('Error updating user: ' + err.message, 'error');
     } finally {
@@ -8315,7 +8329,7 @@ function EditClaimAmountModal({ state, milestone, claim }) {
 
       window.AppStore.showNotification(`Claim updated! Approved: ${currency} ${appNum.toFixed(3)} | Diff: ${currency} ${diffNum.toFixed(3)}`, 'success');
       window.AppStore.closeModal();
-      await window.AppStore.refreshData();
+      window.AppStore.refreshData(true);
     } catch (err) {
       window.AppStore.showNotification('Error updating claim amount: ' + err.message, 'error');
     } finally {

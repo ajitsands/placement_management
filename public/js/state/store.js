@@ -495,8 +495,10 @@ class AppStoreClass {
     }
   }
 
-  async refreshData() {
-    this.setState({ loading: true });
+  async refreshData(silent = false) {
+    if (!silent) {
+      this.setState({ loading: true });
+    }
     try {
       // Fast single-request bootstrap sync (1 HTTP call instead of 12+)
       if (window.api?.bootstrap) {
