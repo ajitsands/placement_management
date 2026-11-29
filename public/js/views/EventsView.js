@@ -343,6 +343,7 @@ function EventsView({ state, moduleType = 'training' }) {
     }
     try {
       await window.api.events.removeAttendee(attendeesEvent.id, candidateId);
+      setAttendeesList(prev => prev.filter(a => Number(a.candidate_id) !== Number(candidateId)));
       window.AppStore.showNotification('Attendee removed', 'info');
       await loadAttendees(attendeesEvent.id, true);
       await window.AppStore.refreshData();

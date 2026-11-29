@@ -1492,6 +1492,21 @@ class Database {
     private static function saveEventAttendeesToMySQL(PDO $pdo, array $attendees): void {
         try {
             self::ensureEventsTables($pdo);
+
+            if (empty($attendees)) {
+                $pdo->exec("DELETE FROM event_attendees");
+                return;
+            }
+
+            $keepIds = array_values(array_filter(array_map(function ($ea) {
+                return (int)($ea['id'] ?? 0);
+            }, $attendees)));
+            if (!empty($keepIds)) {
+                $placeholders = implode(',', array_fill(0, count($keepIds), '?'));
+                $delStmt = $pdo->prepare("DELETE FROM event_attendees WHERE id NOT IN ($placeholders)");
+                $delStmt->execute($keepIds);
+            }
+
             $stmt = $pdo->prepare("INSERT INTO event_attendees (id, event_id, candidate_id, status, attended_at, notes, created_at)
                 VALUES (:id, :event_id, :candidate_id, :status, :attended_at, :notes, :created_at)
                 ON DUPLICATE KEY UPDATE
