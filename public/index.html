@@ -71,20 +71,21 @@
   <script src="js/services/api.js?v=8.11"></script>
 
   <!-- Central State Management Store -->
-  <script src="js/state/store.js?v=9.3"></script>
+  <script src="js/state/store.js?v=9.4"></script>
 
   <!-- Fast Parallel + IndexedDB-Cached JSX Loader -->
   <script src="js/babel-cache-loader.js?v=1.2"></script>
   <script>
     window.loadAppJSXScripts([
       'js/components/DataTable.js?v=8.3',
-      'js/components/Navbar.js?v=8.9',
+      'js/components/Navbar.js?v=8.10',
       'js/components/InterviewModals.js?v=1.3',
       'js/components/Modals.js?v=9.36',
       'js/views/LoginView.js?v=8.2',
       'js/views/DashboardView.js?v=8.5',
       'js/views/CandidatesView.js?v=9.12',
-      'js/views/JobsView.js?v=9.3',
+      'js/views/JobsView.js?v=9.4',
+      'js/views/InterviewsView.js?v=1.0',
       'js/views/EventsView.js?v=1.13',
       'js/views/PlacementsView.js?v=9.3',
       'js/views/MilestonesView.js?v=8.6',
@@ -96,7 +97,7 @@
       'js/views/UsersView.js?v=8.2',
       'js/views/SettingsView.js?v=8.2',
       'js/views/ProfileView.js?v=8.2',
-      'js/app.js?v=8.4'
+      'js/app.js?v=8.5'
     ]).catch(function(err) {
       console.error('App boot failed:', err);
       var root = document.getElementById('root');

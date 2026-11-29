@@ -27,6 +27,8 @@ function App() {
         return <window.CandidatesView state={state} />;
       case 'jobs':
         return <window.JobsView state={state} />;
+      case 'interviews':
+        return <window.InterviewsView state={state} />;
       case 'training':
         return <window.EventsView key="training" state={state} moduleType="training" />;
       case 'career_fair':

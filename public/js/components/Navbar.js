@@ -43,6 +43,12 @@ function NavIcon({ type }) {
           <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
         </svg>
       );
+    case 'interviews':
+      return (
+        <svg {...props}>
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
+      );
     case 'events_menu':
       return (
         <svg {...props}>
@@ -206,11 +212,10 @@ function Navbar({ state }) {
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  // Dedicated horizontal menu items (Users moved to top navigation; Events dropdown near Jobs/Placements)
+  // Dedicated horizontal menu items: Dashboard -> Candidates -> Events -> Jobs -> Interviews -> ...
   const navItems = [
     { id: 'dashboard', label: 'Dashboard' },
     { id: 'candidates', label: 'Candidates' },
-    { id: 'jobs', label: 'Jobs' },
     {
       id: 'events_menu',
       label: 'Events',
@@ -219,6 +224,8 @@ function Navbar({ state }) {
         { id: 'career_fair', label: '🎪 Career Fair Module', desc: 'Career Fair Attendance & Walk-Ins' }
       ]
     },
+    { id: 'jobs', label: 'Jobs' },
+    { id: 'interviews', label: 'Interviews' },
     { id: 'placements', label: 'Placements' },
     { id: 'milestones', label: 'Retention Milestones' },
     { id: 'claims', label: 'Claims Ledger' },
