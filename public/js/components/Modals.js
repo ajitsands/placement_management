@@ -1527,7 +1527,6 @@ function BatchPlacementModal({ state, initialJobId, initialJob, initialCandidate
   const SearchableSelect = window.SearchableSelect;
 
   const isInterviewLocked = Boolean(fromInterview && initialCandidate);
-  const [candidateSource, setCandidateSource] = useState('talent_pool'); // 'talent_pool' | 'interview_pool'
 
   // If initialCandidate is provided, resolve full candidate record if needed
   const targetCandidate = useMemo(() => {
@@ -1666,6 +1665,11 @@ function BatchPlacementModal({ state, initialJobId, initialJob, initialCandidate
           interview_id: iv.id,
           interview_code: iv.interview_code || `INT-${iv.id}`,
           interview_date: iv.interview_date || '',
+          interview_time: iv.interview_time || '',
+          interview_location: iv.location || '',
+          interview_session_remarks: iv.remarks || '',
+          interview_attended_at: ic.attended_at || '',
+          interview_evaluator: ic.updated_by_name || '',
           interview_status: ivStatus,
           interview_remarks: ivRemarks
         };
@@ -1691,7 +1695,7 @@ function BatchPlacementModal({ state, initialJobId, initialJob, initialCandidate
     });
   }, [selectedJobId, interviews, availablePoolCandidates]);
 
-  const activePoolList = candidateSource === 'interview_pool' ? interviewPoolCandidates : availablePoolCandidates;
+  const activePoolList = interviewPoolCandidates;
 
   // Filter Pool Candidates with live search
   const filteredPool = useMemo(() => {
@@ -1997,7 +2001,7 @@ function BatchPlacementModal({ state, initialJobId, initialJob, initialCandidate
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
               <h2 className="modal-title" style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
-                {isInterviewLocked ? 'Candidate Placement & Employment Terms' : 'Talent Pool & Job Placement Allocation Studio'}
+                {isInterviewLocked ? 'Candidate Placement & Employment Terms' : 'Interview Pool & Job Placement Allocation Studio'}
               </h2>
               {isInterviewLocked ? (
                 <span
@@ -2263,7 +2267,7 @@ function BatchPlacementModal({ state, initialJobId, initialJob, initialCandidate
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <span style={{ background: isInterviewLocked ? '#059669' : 'var(--primary)', color: '#fff', borderRadius: '50%', width: '22px', height: '22px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.72rem', fontWeight: 800 }}>2</span>
                 <span style={{ fontWeight: 800, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-                  {isInterviewLocked ? 'Interview Candidate Profile' : (candidateSource === 'interview_pool' ? 'Job Interview Pool' : 'Available Talent Pool')}
+                  {isInterviewLocked ? 'Interview Candidate Profile' : 'Job Interview Pool'}
                 </span>
               </div>
               {isInterviewLocked ? (
@@ -2276,72 +2280,6 @@ function BatchPlacementModal({ state, initialJobId, initialJob, initialCandidate
                 </span>
               )}
             </div>
-
-            {!isInterviewLocked && (
-              <div
-                style={{
-                  display: 'flex',
-                  gap: '0.4rem',
-                  padding: '0.55rem 0.85rem',
-                  borderBottom: '1px solid var(--border-color, #e2e8f0)',
-                  background: 'var(--bg-primary, #f1f5f9)',
-                  flexShrink: 0
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => { setCandidateSource('talent_pool'); setCandidateSearch(''); }}
-                  style={{
-                    flex: 1,
-                    padding: '0.42rem 0.65rem',
-                    borderRadius: '6px',
-                    border: candidateSource === 'talent_pool' ? '1px solid var(--primary)' : '1px solid transparent',
-                    background: candidateSource === 'talent_pool' ? 'var(--bg-card, #ffffff)' : 'transparent',
-                    color: candidateSource === 'talent_pool' ? 'var(--primary)' : 'var(--text-secondary)',
-                    fontWeight: 700,
-                    fontSize: '0.76rem',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.4rem',
-                    boxShadow: candidateSource === 'talent_pool' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  <span>👥 Available Talent Pool</span>
-                  <span style={{ fontSize: '0.68rem', padding: '1px 6px', borderRadius: '999px', background: candidateSource === 'talent_pool' ? 'rgba(14,165,233,0.12)' : 'var(--bg-tertiary)', color: candidateSource === 'talent_pool' ? 'var(--primary)' : 'var(--text-muted)' }}>
-                    {availablePoolCandidates.length}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setCandidateSource('interview_pool'); setCandidateSearch(''); }}
-                  style={{
-                    flex: 1,
-                    padding: '0.42rem 0.65rem',
-                    borderRadius: '6px',
-                    border: candidateSource === 'interview_pool' ? '1px solid #059669' : '1px solid transparent',
-                    background: candidateSource === 'interview_pool' ? 'var(--bg-card, #ffffff)' : 'transparent',
-                    color: candidateSource === 'interview_pool' ? '#059669' : 'var(--text-secondary)',
-                    fontWeight: 700,
-                    fontSize: '0.76rem',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.4rem',
-                    boxShadow: candidateSource === 'interview_pool' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  <span>🤝 Interview Pool</span>
-                  <span style={{ fontSize: '0.68rem', padding: '1px 6px', borderRadius: '999px', background: candidateSource === 'interview_pool' ? 'rgba(5,150,105,0.12)' : 'var(--bg-tertiary)', color: candidateSource === 'interview_pool' ? '#059669' : 'var(--text-muted)' }}>
-                    {selectedJobId ? interviewPoolCandidates.length : 'Job Req'}
-                  </span>
-                </button>
-              </div>
-            )}
 
             {isInterviewLocked ? (
               <div style={{ flex: 1, overflowY: 'auto', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
@@ -2493,17 +2431,11 @@ function BatchPlacementModal({ state, initialJobId, initialJob, initialCandidate
                 >
                   {filteredPool.length === 0 ? (
                     <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                      {candidateSource === 'interview_pool' ? (
-                        !selectedJobId
-                          ? 'Select an Employer Job Opening in Step 1 first to view candidates from its interview pool.'
-                          : (interviewPoolCandidates.length === 0
-                              ? 'No unplaced candidates found in interview sessions for this job opening.'
-                              : 'No interviewed candidates matched your search criteria.')
-                      ) : (
-                        availablePoolCandidates.length === 0
-                          ? 'No unplaced candidates in the available pool. All registered candidates are placed.'
-                          : 'No candidates matched your search criteria.'
-                      )}
+                      {!selectedJobId
+                        ? 'Select an Employer Job Opening in Step 1 first to view candidates from its interview pool.'
+                        : (interviewPoolCandidates.length === 0
+                            ? 'No unplaced candidates found in interview sessions for this job opening.'
+                            : 'No interviewed candidates matched your search criteria.')}
                     </div>
                   ) : (
                     filteredPool.map(cand => {
@@ -2581,16 +2513,23 @@ function BatchPlacementModal({ state, initialJobId, initialJob, initialCandidate
                                   </span>
                                 )}
                               </div>
-                              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px', display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                                {cand.skills && <span>🛠️ <strong>{cand.skills}</strong></span>}
-                                {cand.highest_education && <span>&bull; 🎓 {cand.highest_education}</span>}
-                                {cand.phone_number && <span>&bull; 📞 {cand.phone_number}</span>}
-                                {cand.interview_remarks && (
-                                  <span style={{ color: 'var(--text-secondary)', fontStyle: 'italic' }} title={cand.interview_remarks}>
-                                    &bull; 💬 {cand.interview_remarks.length > 48 ? cand.interview_remarks.slice(0, 48) + '...' : cand.interview_remarks}
-                                  </span>
-                                )}
+                              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '3px', display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                {(cand.highest_education || cand.education) && <span>🎓 {cand.highest_education || cand.education}</span>}
+                                {(cand.phone_number || cand.phone) && <span>&bull; 📞 {cand.phone_number || cand.phone}</span>}
+                                {cand.skills && <span>&bull; 🛠️ <strong>{cand.skills}</strong></span>}
                               </div>
+                              <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '3px', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                {cand.interview_date && (
+                                  <span>📅 {window.formatAppDate ? window.formatAppDate(cand.interview_date) : cand.interview_date}{cand.interview_time ? ` at ${cand.interview_time}` : ''}</span>
+                                )}
+                                {cand.interview_location && <span>📍 {cand.interview_location}</span>}
+                                {cand.interview_evaluator && <span>👤 Evaluator: {cand.interview_evaluator}</span>}
+                              </div>
+                              {(cand.interview_remarks || cand.interview_session_remarks) && (
+                                <div style={{ marginTop: '4px', padding: '0.3rem 0.5rem', borderRadius: '4px', background: 'var(--bg-tertiary)', border: '1px solid var(--border-light)', fontSize: '0.72rem', color: 'var(--text-primary)' }}>
+                                  <strong>💬 Interview Remarks:</strong> {cand.interview_remarks || cand.interview_session_remarks}
+                                </div>
+                              )}
                             </div>
                           </div>
 
