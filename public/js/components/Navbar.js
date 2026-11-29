@@ -43,6 +43,15 @@ function NavIcon({ type }) {
           <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
         </svg>
       );
+    case 'events_menu':
+      return (
+        <svg {...props}>
+          <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+          <line x1="16" y1="2" x2="16" y2="6" />
+          <line x1="8" y1="2" x2="8" y2="6" />
+          <line x1="3" y1="10" x2="21" y2="10" />
+        </svg>
+      );
     case 'training':
       return (
         <svg {...props}>
@@ -179,27 +188,37 @@ function getUserInitials(name) {
 function Navbar({ state }) {
   const { useState, useEffect, useRef } = React;
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [reportsMenuOpen, setReportsMenuOpen] = useState(false);
-  const [reportsDropdownPos, setReportsDropdownPos] = useState({ top: 96, left: 0 });
-  const reportsMenuRef = useRef(null);
+  const [openDropdownId, setOpenDropdownId] = useState(null);
+  const [dropdownPos, setDropdownPos] = useState({ top: 96, left: 0 });
+  const dropdownRefs = useRef({});
   const { currentUser = {}, activeTab, theme, settings = {}, databaseStatus, language = 'en', events = [] } = state;
   const isAdminOrSuper = currentUser.role === 'superadmin' || currentUser.role === 'admin';
 
   useEffect(() => {
     const handleOutsideClick = (e) => {
-      if (reportsMenuRef.current && !reportsMenuRef.current.contains(e.target)) {
-        setReportsMenuOpen(false);
+      const refs = Object.values(dropdownRefs.current || {});
+      const clickedInside = refs.some(el => el && el.contains(e.target));
+      if (!clickedInside) {
+        setOpenDropdownId(null);
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  // Dedicated horizontal menu items (clean 10 core operational modules for seamless laptop resolution fit)
+  // Dedicated horizontal menu items (Users moved to top navigation; Events dropdown near Jobs/Placements)
   const navItems = [
     { id: 'dashboard', label: 'Dashboard' },
     { id: 'candidates', label: 'Candidates' },
     { id: 'jobs', label: 'Jobs' },
+    {
+      id: 'events_menu',
+      label: 'Events',
+      subItems: [
+        { id: 'training', label: '🎓 Training Module', desc: 'Training Invitations & Attendance' },
+        { id: 'career_fair', label: '🎪 Career Fair Module', desc: 'Career Fair Attendance & Walk-Ins' }
+      ]
+    },
     { id: 'placements', label: 'Placements' },
     { id: 'milestones', label: 'Retention Milestones' },
     { id: 'claims', label: 'Claims Ledger' },
@@ -212,14 +231,13 @@ function Navbar({ state }) {
         { id: 'monthly_reports', label: '📅 Monthly Claims', desc: 'Outstanding Due & Monthly Claims' },
         { id: 'reports', label: '📊 Other Reports', desc: 'Audit Logs, Collections & KPIs' }
       ]
-    },
-    ...(isAdminOrSuper ? [{ id: 'users', label: 'Users' }] : [])
+    }
   ];
 
   const handleNavClick = (tabId) => {
     window.AppStore.setActiveTab(tabId);
     setMobileOpen(false);
-    setReportsMenuOpen(false);
+    setOpenDropdownId(null);
   };
 
   const handleLogout = async () => {
@@ -327,6 +345,19 @@ function Navbar({ state }) {
               )}
             </button>
 
+            {/* Users Management (Top Navigation Icon for Admin/Superadmin) */}
+            {isAdminOrSuper && (
+              <button
+                type="button"
+                className={`top-icon-btn ${activeTab === 'users' ? 'active' : ''}`}
+                onClick={() => handleNavClick('users')}
+                title="User Management"
+                aria-label="Users"
+              >
+                <NavIcon type="users" />
+              </button>
+            )}
+
             {/* Settings (Icon Only with Tooltip, No Text) */}
             <button
               type="button"
@@ -413,19 +444,21 @@ function Navbar({ state }) {
                 : activeTab === item.id;
 
               if (hasSub) {
+                const isOpen = openDropdownId === item.id;
                 return (
                   <li
                     key={item.id}
-                    ref={reportsMenuRef}
+                    ref={(el) => { dropdownRefs.current[item.id] = el; }}
                     className={`horizontal-menu-item ${isActive ? 'active' : ''}`}
                     style={{ position: 'relative' }}
                     onClick={() => {
-                      if (!reportsMenuOpen && reportsMenuRef.current) {
-                        const rect = reportsMenuRef.current.getBoundingClientRect();
+                      const refEl = dropdownRefs.current[item.id];
+                      if (!isOpen && refEl) {
+                        const rect = refEl.getBoundingClientRect();
                         const left = Math.min(rect.left, Math.max(8, window.innerWidth - 260));
-                        setReportsDropdownPos({ top: rect.bottom + 6, left });
+                        setDropdownPos({ top: rect.bottom + 6, left });
                       }
-                      setReportsMenuOpen(prev => !prev);
+                      setOpenDropdownId(prev => (prev === item.id ? null : item.id));
                     }}
                   >
                     <span className="menu-icon">
@@ -434,12 +467,12 @@ function Navbar({ state }) {
                     <span className="menu-label">{item.label}</span>
                     <span style={{ fontSize: '0.65rem', marginLeft: '0.2rem', opacity: 0.8 }}>▾</span>
 
-                    {reportsMenuOpen && (
+                    {isOpen && (
                       <div
                         style={{
                           position: 'fixed',
-                          top: `${reportsDropdownPos.top}px`,
-                          left: `${reportsDropdownPos.left}px`,
+                          top: `${dropdownPos.top}px`,
+                          left: `${dropdownPos.left}px`,
                           minWidth: '245px',
                           background: 'var(--bg-card, #ffffff)',
                           border: '1px solid var(--border-light, #e2e8f0)',

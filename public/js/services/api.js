@@ -242,6 +242,7 @@ class ApiService {
     delete: (id) => this.request(`/events/${id}`, { method: 'DELETE' }),
     getAttendees: (id) => this.request(`/events/${id}/attendees`),
     addAttendee: (eventId, data) => this.request(`/events/${eventId}/attendees`, { method: 'POST', body: data }),
+    importRefs: (eventId, data) => this.request(`/events/${eventId}/import-refs`, { method: 'POST', body: data }),
     removeAttendee: (eventId, candidateId) => this.request(`/events/${eventId}/attendees/${candidateId}`, { method: 'DELETE' }),
     updateAttendee: (eventId, candidateId, data) => this.request(`/events/${eventId}/attendees/${candidateId}`, { method: 'PUT', body: data })
   };

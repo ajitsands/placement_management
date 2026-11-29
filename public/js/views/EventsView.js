@@ -33,6 +33,12 @@ function EventsView({ state, moduleType = 'training' }) {
   const [addAttendeeNotes, setAddAttendeeNotes] = useState('');
   const [savingAttendee, setSavingAttendee] = useState(false);
   const [exportingEventId, setExportingEventId] = useState(null);
+  const [isImportRefsOpen, setIsImportRefsOpen] = useState(false);
+  const [importTargetStatus, setImportTargetStatus] = useState('attended');
+  const [importManualText, setImportManualText] = useState('');
+  const [importFileName, setImportFileName] = useState('');
+  const [importingRefs, setImportingRefs] = useState(false);
+  const [importResult, setImportResult] = useState(null);
 
   // Close multi-select dropdown when clicking outside
   useEffect(() => {
@@ -104,7 +110,133 @@ function EventsView({ state, moduleType = 'training' }) {
   const handleOpenAttendees = (event) => {
     setAttendeesEvent(event);
     setIsAttendeesModalOpen(true);
+    setIsImportRefsOpen(false);
+    setImportResult(null);
+    setImportManualText('');
+    setImportFileName('');
     loadAttendees(event.id);
+  };
+
+  const handleOpenImportRefs = (targetStatus) => {
+    setIsAddExistingOpen(false);
+    setImportTargetStatus(isTraining ? targetStatus : 'attended');
+    setImportManualText('');
+    setImportFileName('');
+    setImportResult(null);
+    setIsImportRefsOpen(true);
+  };
+
+  const ensureXLSXLoaded = () => {
+    return new Promise((resolve, reject) => {
+      if (window.XLSX) return resolve(window.XLSX);
+      const s = document.createElement('script');
+      s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+      s.async = true;
+      s.onload = () => resolve(window.XLSX);
+      s.onerror = () => reject(new Error('Failed to load Excel parser'));
+      document.head.appendChild(s);
+    });
+  };
+
+  const isHeaderToken = (val) => {
+    const clean = String(val || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+    return ['refno', 'candidaterefno', 'candidateref', 'referenceno', 'reference', 'ref'].includes(clean);
+  };
+
+  const handleImportFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportFileName(file.name);
+    setImportResult(null);
+
+    try {
+      const ext = file.name.split('.').pop().toLowerCase();
+      let extractedRefs = [];
+
+      if (ext === 'csv' || ext === 'txt') {
+        const text = await file.text();
+        const lines = text.split(/\r?\n/);
+        lines.forEach((line, idx) => {
+          const firstCell = line.split(',')[0].replace(/^["']|["']$/g, '').trim();
+          if (!firstCell) return;
+          if (idx === 0 && isHeaderToken(firstCell)) return;
+          extractedRefs.push(firstCell);
+        });
+      } else {
+        const XLSX = await ensureXLSXLoaded();
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array' });
+        const firstSheet = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+        rows.forEach((row, idx) => {
+          const firstCell = String((Array.isArray(row) ? row[0] : '') || '').trim();
+          if (!firstCell) return;
+          if (idx === 0 && isHeaderToken(firstCell)) return;
+          extractedRefs.push(firstCell);
+        });
+      }
+
+      if (extractedRefs.length === 0) {
+        window.AppStore.showNotification('No Candidate Ref Nos found in the selected file.', 'warning');
+        return;
+      }
+
+      setImportManualText(extractedRefs.join('\n'));
+      window.AppStore.showNotification(`Loaded ${extractedRefs.length} Ref No(s) from ${file.name}. Click "Import & Link" to process.`, 'info');
+    } catch (err) {
+      window.AppStore.showNotification('Error reading file: ' + err.message, 'error');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSubmitImportRefs = async (e) => {
+    e.preventDefault();
+    if (!attendeesEvent) return;
+    const refNos = importManualText
+      .split(/[\r\n,;]+/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    if (refNos.length === 0) {
+      window.AppStore.showNotification('Please upload an Excel/CSV file or enter Candidate Ref Nos.', 'warning');
+      return;
+    }
+
+    setImportingRefs(true);
+    try {
+      const res = await window.api.events.importRefs(attendeesEvent.id, {
+        ref_nos: refNos,
+        status: isTraining ? importTargetStatus : 'attended'
+      });
+      setImportResult(res);
+      if (res.matched_count > 0) {
+        await loadAttendees(attendeesEvent.id, true);
+        window.AppStore.refreshData();
+      }
+      window.AppStore.showNotification(
+        `Matched & linked ${res.matched_count} candidate(s)` + (res.mismatched_count > 0 ? ` • ${res.mismatched_count} mismatch(es)` : ''),
+        res.mismatched_count > 0 ? 'warning' : 'success'
+      );
+    } catch (err) {
+      window.AppStore.showNotification('Import failed: ' + err.message, 'error');
+    } finally {
+      setImportingRefs(false);
+    }
+  };
+
+  const handleDownloadMismatchCSV = () => {
+    if (!importResult?.mismatched?.length) return;
+    const csv = '\uFEFF"Mismatched Candidate Ref No"\r\n' + importResult.mismatched.map(r => `"${String(r).replace(/"/g, '""')}"`).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Mismatch_Refs_${attendeesEvent?.event_code || 'Event'}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 500);
   };
 
   // Open Create/Edit Event Modal
@@ -878,14 +1010,16 @@ function EventsView({ state, moduleType = 'training' }) {
                     <span>Register New Candidate</span>
                   </button>
 
-                  {/* Button 2: Add Existing Candidates from Pool */}
+                  {/* Button 2: Add Existing Candidates from Pool (Manual) */}
                   <button
                     className="btn btn-outline btn-sm"
                     style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700 }}
                     onClick={() => {
+                      setIsImportRefsOpen(false);
                       setIsAddExistingOpen(true);
                       setCandSearchQuery('');
                       setSelectedCandidateIds([]);
+                      setAddAttendeeStatus('attended');
                       setIsDropdownOpen(false);
                     }}
                   >
@@ -893,7 +1027,33 @@ function EventsView({ state, moduleType = 'training' }) {
                     <span>Add Existing Candidates</span>
                   </button>
 
-                  {/* Button 3: Export Attendees to Excel */}
+                  {/* Button 3a (Training Only): Import Invited Candidates by Ref No */}
+                  {isTraining && (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700, borderColor: '#7c3aed', color: '#7c3aed' }}
+                      onClick={() => handleOpenImportRefs('invited')}
+                      title="Import or enter Candidate Ref Nos for Invited list"
+                    >
+                      <span>📩</span>
+                      <span>Import Invited (Ref No)</span>
+                    </button>
+                  )}
+
+                  {/* Button 3b: Import Attended Candidates by Ref No */}
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700, borderColor: '#059669', color: '#059669' }}
+                    onClick={() => handleOpenImportRefs('attended')}
+                    title="Import or enter Candidate Ref Nos for Attended list"
+                  >
+                    <span>📥</span>
+                    <span>Import Attended (Ref No)</span>
+                  </button>
+
+                  {/* Button 4: Export Attendees to Excel */}
                   <button
                     className="btn btn-outline btn-sm"
                     style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700 }}
@@ -905,6 +1065,192 @@ function EventsView({ state, moduleType = 'training' }) {
                   </button>
                 </div>
               </div>
+
+              {/* Import by Candidate Ref No (Excel / CSV + Manual Entry) & Mismatch Report */}
+              {isImportRefsOpen && (
+                <form
+                  onSubmit={handleSubmitImportRefs}
+                  style={{
+                    background: 'var(--bg-secondary)',
+                    border: `2px solid ${importTargetStatus === 'invited' ? '#7c3aed' : '#059669'}`,
+                    borderRadius: 'var(--radius-lg)',
+                    padding: '1rem 1.15rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.85rem'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <div>
+                      <h4 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 800, color: importTargetStatus === 'invited' ? '#7c3aed' : '#059669', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <span>{importTargetStatus === 'invited' ? '📩' : '📥'}</span>
+                        <span>
+                          {importTargetStatus === 'invited'
+                            ? 'Import Invited Candidates (by Candidate Ref No)'
+                            : `Import Attended Candidates (by Candidate Ref No)`}
+                        </span>
+                      </h4>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                        Upload an Excel (.xlsx / .xls) or CSV file containing Candidate Ref Nos (e.g. JCP/26/10256), or enter them manually below.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => setIsImportRefsOpen(false)}
+                    >
+                      ✕ Close
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.85rem' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                      <label className="form-label" style={{ fontWeight: 700, fontSize: '0.8rem', margin: 0 }}>
+                        Upload Excel / CSV (Ref No Column)
+                      </label>
+                      <label
+                        className="btn btn-outline btn-sm"
+                        style={{
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.4rem',
+                          padding: '0.55rem 0.85rem',
+                          background: 'var(--bg-card)',
+                          fontWeight: 700
+                        }}
+                      >
+                        <span>📁</span>
+                        <span>{importFileName ? `Selected: ${importFileName}` : 'Choose Excel / CSV File'}</span>
+                        <input
+                          type="file"
+                          accept=".xlsx,.xls,.csv,.txt"
+                          style={{ display: 'none' }}
+                          onChange={handleImportFileChange}
+                        />
+                      </label>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                        First column should contain Candidate Ref No. Header row (e.g. "Ref No") is skipped automatically.
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                      <label className="form-label" style={{ fontWeight: 700, fontSize: '0.8rem', margin: 0 }}>
+                        Manual Entry / Preview Ref Nos (one per line or comma-separated)
+                      </label>
+                      <textarea
+                        className="input-control"
+                        rows="4"
+                        placeholder={'JCP/26/1001\nJCP/26/1002\nJCP/26/1003'}
+                        value={importManualText}
+                        onChange={e => setImportManualText(e.target.value)}
+                        style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem', padding: '0.5rem 0.65rem' }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => { setImportManualText(''); setImportFileName(''); setImportResult(null); }}
+                    >
+                      Clear
+                    </button>
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-sm"
+                      disabled={importingRefs}
+                      style={{ fontWeight: 700 }}
+                    >
+                      {importingRefs
+                        ? 'Processing...'
+                        : `✓ Link as ${importTargetStatus === 'invited' ? 'Invited' : 'Attended'}`}
+                    </button>
+                  </div>
+
+                  {/* Match & Mismatch Result Report */}
+                  {importResult && (
+                    <div style={{
+                      background: 'var(--bg-card)',
+                      border: '1px solid var(--border-light)',
+                      borderRadius: 'var(--radius-md)',
+                      padding: '0.85rem 1rem',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.65rem'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                        <span className="badge badge-success" style={{ fontSize: '0.78rem', fontWeight: 800 }}>
+                          ✓ Matched & Linked: {importResult.matched_count}
+                        </span>
+                        <span
+                          className={`badge ${importResult.mismatched_count > 0 ? 'badge-danger' : 'badge-neutral'}`}
+                          style={{ fontSize: '0.78rem', fontWeight: 800 }}
+                        >
+                          ⚠️ Mismatched (Not in DB): {importResult.mismatched_count}
+                        </span>
+                      </div>
+
+                      {importResult.mismatched_count > 0 && (
+                        <div style={{
+                          background: 'rgba(239, 68, 68, 0.06)',
+                          border: '1px solid rgba(239, 68, 68, 0.25)',
+                          borderRadius: '6px',
+                          padding: '0.65rem 0.85rem'
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.45rem' }}>
+                            <strong style={{ fontSize: '0.8rem', color: '#dc2626' }}>
+                              Mismatch List — Ref Nos Not Found in Candidate Master ({importResult.mismatched_count})
+                            </strong>
+                            <div style={{ display: 'flex', gap: '0.4rem' }}>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                style={{ fontSize: '0.72rem', padding: '0.15rem 0.5rem' }}
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(importResult.mismatched.join('\n'));
+                                  window.AppStore.showNotification('Mismatch list copied to clipboard', 'info');
+                                }}
+                              >
+                                📋 Copy List
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                style={{ fontSize: '0.72rem', padding: '0.15rem 0.5rem' }}
+                                onClick={handleDownloadMismatchCSV}
+                              >
+                                ⬇️ Download Mismatch CSV
+                              </button>
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', maxHeight: '120px', overflowY: 'auto' }}>
+                            {importResult.mismatched.map((ref, i) => (
+                              <span
+                                key={i}
+                                style={{
+                                  fontFamily: 'var(--font-mono)',
+                                  fontSize: '0.74rem',
+                                  fontWeight: 700,
+                                  padding: '0.15rem 0.45rem',
+                                  borderRadius: '4px',
+                                  background: '#ffffff',
+                                  border: '1px solid rgba(239, 68, 68, 0.35)',
+                                  color: '#b91c1c'
+                                }}
+                              >
+                                {ref}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </form>
+              )}
 
               {/* Add Existing Candidate Picker Sub-Panel (Enhanced Visibility & Textarea Notes) */}
               {isAddExistingOpen && (
@@ -1386,7 +1732,8 @@ function EventsView({ state, moduleType = 'training' }) {
                           style={{ height: '38px', fontSize: '0.84rem', fontWeight: 700 }}
                         >
                           <option value="attended">✓ Attended (Present on-site)</option>
-                          <option value="registered">⏳ Registered (RSVP confirmed)</option>
+                          {isTraining && <option value="invited">📩 Invited</option>}
+                          {isTraining && <option value="registered">⏳ Registered (RSVP confirmed)</option>}
                           <option value="absent">✕ Absent (Did not attend)</option>
                         </select>
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.45rem' }}>
@@ -1501,6 +1848,7 @@ function EventsView({ state, moduleType = 'training' }) {
                       {attendeesList.map((att, idx) => {
                         const attColor = 
                           att.status === 'attended' ? '#10b981' :
+                          att.status === 'invited' ? '#7c3aed' :
                           att.status === 'absent' ? '#ef4444' : '#0284c7';
 
                         return (
@@ -1585,7 +1933,8 @@ function EventsView({ state, moduleType = 'training' }) {
                                 }}
                               >
                                 <option value="attended">✓ Attended</option>
-                                <option value="registered">⏳ Registered</option>
+                                {isTraining && <option value="invited">📩 Invited</option>}
+                                {isTraining && <option value="registered">⏳ Registered</option>}
                                 <option value="absent">✕ Absent</option>
                               </select>
                             </td>
@@ -1616,8 +1965,13 @@ function EventsView({ state, moduleType = 'training' }) {
             <div className="modal-footer" style={{ borderTop: '1px solid var(--border-light)', paddingTop: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', gap: '0.85rem', flexWrap: 'wrap' }}>
                 <span>Total Candidates: <strong>{attendeesList.length}</strong></span>
+                {isTraining && (
+                  <span>Invited: <strong style={{ color: '#7c3aed' }}>{attendeesList.filter(a => String(a.status || '').toLowerCase() === 'invited').length}</strong></span>
+                )}
                 <span>Attended: <strong style={{ color: '#10b981' }}>{attendeesList.filter(a => (a.status ? String(a.status).toLowerCase() : 'attended') === 'attended').length}</strong></span>
-                <span>Registered: <strong style={{ color: '#0284c7' }}>{attendeesList.filter(a => String(a.status || '').toLowerCase() === 'registered').length}</strong></span>
+                {isTraining && (
+                  <span>Registered: <strong style={{ color: '#0284c7' }}>{attendeesList.filter(a => String(a.status || '').toLowerCase() === 'registered').length}</strong></span>
+                )}
                 {attendeesList.some(a => String(a.status || '').toLowerCase() === 'absent') && (
                   <span>Absent: <strong style={{ color: '#ef4444' }}>{attendeesList.filter(a => String(a.status || '').toLowerCase() === 'absent').length}</strong></span>
                 )}

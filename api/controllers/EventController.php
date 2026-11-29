@@ -204,5 +204,43 @@ class EventController {
 
         Response::json($updated, 200, 'Attendance updated successfully');
     }
+
+    public function importRefs(array $data, array $params): void {
+        $eventId = (int)($params['id'] ?? 0);
+        $event = Event::find($eventId);
+        if (!$event) {
+            Response::notFound("Event record not found");
+        }
+
+        $rawRefs = $data['ref_nos'] ?? [];
+        if (is_string($rawRefs)) {
+            $rawRefs = preg_split('/[\r\n,;]+/', $rawRefs);
+        }
+        if (!is_array($rawRefs) || empty($rawRefs)) {
+            Response::error('Please provide at least one Candidate Ref No to import', 400);
+        }
+
+        $status = strtolower(trim((string)($data['status'] ?? 'attended')));
+        $moduleType = strtolower((string)($event['module_type'] ?? 'training'));
+        if ($moduleType === 'career_fair') {
+            // Career Fair has no invitation step — only attended
+            $status = 'attended';
+        }
+
+        $notes = isset($data['notes']) ? trim((string)$data['notes']) : null;
+        $result = Event::importByRefs($eventId, $rawRefs, $status, $notes);
+
+        $user = Auth::getCurrentUser();
+        AuditLog::log(
+            'EVENT_REFS_IMPORTED',
+            'event',
+            $eventId,
+            $event['event_code'] ?? null,
+            "Imported {$result['matched_count']} candidate(s) as '{$status}' into '{$event['title']}'" . ($result['mismatched_count'] > 0 ? " ({$result['mismatched_count']} mismatched ref no(s))." : "."),
+            $user
+        );
+
+        Response::json($result, 200, "Processed {$result['matched_count']} matched and {$result['mismatched_count']} mismatched reference number(s)");
+    }
 }
 

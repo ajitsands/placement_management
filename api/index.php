@@ -151,6 +151,7 @@ $router->post('/events/{id}', [EventController::class, 'update']);
 $router->delete('/events/{id}', [EventController::class, 'delete']);
 $router->get('/events/{id}/attendees', [EventController::class, 'attendees']);
 $router->post('/events/{id}/attendees', [EventController::class, 'addAttendee']);
+$router->post('/events/{id}/import-refs', [EventController::class, 'importRefs']);
 $router->delete('/events/{id}/attendees/{candidateId}', [EventController::class, 'removeAttendee']);
 $router->put('/events/{id}/attendees/{candidateId}', [EventController::class, 'updateAttendee']);
 $router->post('/events/{id}/attendees/{candidateId}', [EventController::class, 'updateAttendee']);

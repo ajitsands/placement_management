@@ -261,7 +261,7 @@ class Event {
             $store['event_attendees'] = [];
         }
 
-        $status = in_array(strtolower($status), ['registered', 'attended', 'absent', 'cancelled']) 
+        $status = in_array(strtolower($status), ['invited', 'registered', 'attended', 'absent', 'cancelled']) 
             ? strtolower($status) 
             : 'attended';
 
@@ -322,7 +322,7 @@ class Event {
             if ((int)$att['event_id'] === $eventId && (int)$att['candidate_id'] === $candidateId) {
                 if (isset($data['status'])) {
                     $st = strtolower(trim($data['status']));
-                    if (in_array($st, ['registered', 'attended', 'absent', 'cancelled'])) {
+                    if (in_array($st, ['invited', 'registered', 'attended', 'absent', 'cancelled'])) {
                         $att['status'] = $st;
                         if ($st === 'attended' && empty($att['attended_at'])) {
                             $att['attended_at'] = date('Y-m-d H:i:s');
@@ -339,6 +339,98 @@ class Event {
             }
         }
         return null;
+    }
+
+    public static function importByRefs(int $eventId, array $refNos, string $status = 'attended', ?string $notes = null): array {
+        $store = Database::getStore();
+        if (!isset($store['event_attendees'])) {
+            $store['event_attendees'] = [];
+        }
+
+        $status = in_array(strtolower($status), ['invited', 'registered', 'attended', 'absent', 'cancelled'])
+            ? strtolower($status)
+            : 'attended';
+
+        $candByRef = [];
+        foreach ($store['candidates'] ?? [] as $c) {
+            $r = strtolower(trim((string)($c['ref_no'] ?? '')));
+            if ($r !== '') {
+                $candByRef[$r] = $c;
+            }
+        }
+
+        $nextId = count($store['event_attendees']) > 0 ? max(array_column($store['event_attendees'], 'id')) + 1 : 1;
+        $now = date('Y-m-d H:i:s');
+
+        $seen = [];
+        $matched = [];
+        $mismatched = [];
+
+        foreach ($refNos as $raw) {
+            $trimmed = trim((string)$raw);
+            if ($trimmed === '') continue;
+            $key = strtolower($trimmed);
+            if (isset($seen[$key])) continue;
+            $seen[$key] = true;
+
+            if (!isset($candByRef[$key])) {
+                $mismatched[] = $trimmed;
+                continue;
+            }
+
+            $cand = $candByRef[$key];
+            $candidateId = (int)$cand['id'];
+            $updatedExisting = false;
+
+            foreach ($store['event_attendees'] as &$att) {
+                if ((int)$att['event_id'] === $eventId && (int)$att['candidate_id'] === $candidateId) {
+                    $att['status'] = $status;
+                    if ($notes !== null && trim($notes) !== '') {
+                        $att['notes'] = trim($notes);
+                    }
+                    $att['updated_at'] = $now;
+                    if ($status === 'attended' && empty($att['attended_at'])) {
+                        $att['attended_at'] = $now;
+                    }
+                    $updatedExisting = true;
+                    break;
+                }
+            }
+            unset($att);
+
+            if (!$updatedExisting) {
+                $store['event_attendees'][] = [
+                    'id'           => $nextId++,
+                    'event_id'     => $eventId,
+                    'candidate_id' => $candidateId,
+                    'status'       => $status,
+                    'attended_at'  => ($status === 'attended') ? $now : null,
+                    'notes'        => $notes ? trim($notes) : '',
+                    'created_at'   => $now,
+                    'updated_at'   => $now
+                ];
+            }
+
+            $matched[] = [
+                'candidate_id' => $candidateId,
+                'ref_no'       => $cand['ref_no'],
+                'full_name'    => $cand['full_name'] ?? '',
+                'cpr_no'       => $cand['cpr_no'] ?? '',
+                'status'       => $status,
+                'updated'      => $updatedExisting
+            ];
+        }
+
+        if (!empty($matched)) {
+            Database::saveStore($store);
+        }
+
+        return [
+            'matched_count'    => count($matched),
+            'mismatched_count' => count($mismatched),
+            'matched'          => $matched,
+            'mismatched'       => $mismatched
+        ];
     }
 }
 
