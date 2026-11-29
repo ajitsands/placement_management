@@ -12,7 +12,6 @@ function JobsView({ state }) {
 
   const [selectedEmployer, setSelectedEmployer] = useState('');
   const [selectedCaseManager, setSelectedCaseManager] = useState('');
-  const [selectedPosition, setSelectedPosition] = useState('');
   const [statusFilter, setStatusFilter] = useState('active');
   // Default is "My Assigned Jobs" (true) for Case Managers; Admins have only Global View (false)
   const [myJobsOnly, setMyJobsOnly] = useState(!isAdminOrSuper);
@@ -21,14 +20,12 @@ function JobsView({ state }) {
   useEffect(() => {
     setSelectedEmployer('');
     setSelectedCaseManager('');
-    setSelectedPosition('');
     setStatusFilter('active');
     setMyJobsOnly(!isAdminOrSuper);
   }, [isAdminOrSuper, currentUser?.id, currentUser?.role]);
 
   const handleEmployerChange = (val) => setSelectedEmployer(val);
   const handleCaseManagerChange = (val) => setSelectedCaseManager(val);
-  const handlePositionChange = (val) => setSelectedPosition(val);
   const handleStatusChange = (val) => setStatusFilter(val);
   const handleMyJobsToggle = (val) => setMyJobsOnly(val);
 
@@ -37,7 +34,6 @@ function JobsView({ state }) {
     if (isAdminOrSuper) {
       handleCaseManagerChange('');
     }
-    handlePositionChange('');
     handleStatusChange('active');
     if (!isAdminOrSuper) {
       handleMyJobsToggle(true);
@@ -55,7 +51,7 @@ function JobsView({ state }) {
     );
   };
 
-  const activeFiltersCount = (selectedEmployer ? 1 : 0) + (isAdminOrSuper && selectedCaseManager ? 1 : 0) + (selectedPosition ? 1 : 0) + (statusFilter !== 'active' ? 1 : 0);
+  const activeFiltersCount = (selectedEmployer ? 1 : 0) + (isAdminOrSuper && selectedCaseManager ? 1 : 0) + (statusFilter !== 'active' ? 1 : 0);
   const hasActiveFilters = activeFiltersCount > 0;
 
   // Employer Filter Options
@@ -200,9 +196,8 @@ function JobsView({ state }) {
         if (!match) return false;
       }
 
-      // 3. Employer & Position Filters
+      // 3. Employer Filter
       if (selectedEmployer && strcasecmp(j.company_name, selectedEmployer) !== 0) return false;
-      if (selectedPosition && strcasecmp(j.job_title, selectedPosition) !== 0) return false;
 
       // 4. Status Filter
       if (statusFilter !== 'all') {
@@ -227,7 +222,7 @@ function JobsView({ state }) {
       }
       return true;
     });
-  }, [jobs, selectedEmployer, selectedPosition, selectedCaseManager, statusFilter, myJobsOnly, currentUser, isAdminOrSuper]);
+  }, [jobs, selectedEmployer, selectedCaseManager, statusFilter, myJobsOnly, currentUser, isAdminOrSuper]);
 
   function strcasecmp(a, b) {
     return String(a || '').toLowerCase().localeCompare(String(b || '').toLowerCase());
@@ -571,19 +566,37 @@ function JobsView({ state }) {
       key: 'actions',
       label: 'Actions',
       sortable: false,
-      render: (_, row) => (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-          <button
-            type="button"
-            className="btn btn-sm btn-outline"
-            style={{ fontSize: '0.74rem', padding: '0.25rem 0.55rem' }}
-            onClick={() => window.AppStore.openModal('EDIT_JOB', { job: row })}
-            title="Edit Job Details"
-          >
-            ✏️ Edit
-          </button>
-        </div>
-      )
+      render: (_, row) => {
+        const assignedCount = Array.isArray(row.assigned_candidates) ? row.assigned_candidates.length : 0;
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              style={{ fontSize: '0.74rem', padding: '0.25rem 0.55rem', borderColor: '#0284c7', color: '#0284c7', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '0.3rem', whiteSpace: 'nowrap' }}
+              onClick={() => window.AppStore.openModal('ASSIGN_JOB_CANDIDATES', { job: row })}
+              title="Assign candidates by Hot List, send to employer & export Excel"
+            >
+              <span>👥</span>
+              <span>Assign</span>
+              {assignedCount > 0 && (
+                <span className="badge badge-info" style={{ fontSize: '0.66rem', padding: '0.05rem 0.35rem' }}>
+                  {assignedCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              style={{ fontSize: '0.74rem', padding: '0.25rem 0.55rem' }}
+              onClick={() => window.AppStore.openModal('EDIT_JOB', { job: row })}
+              title="Edit Job Details"
+            >
+              ✏️ Edit
+            </button>
+          </div>
+        );
+      }
     }
   ];
 
@@ -735,26 +748,6 @@ function JobsView({ state }) {
               </div>
             </div>
           )}
-
-          {/* Position Filter */}
-          <div style={filterBox('1 1 240px', '210px')}>
-            <label style={labelStyle}><span>💼</span> Position:</label>
-            <div style={{ flex: 1, minWidth: '140px' }}>
-              {SearchableSelect ? (
-                <SearchableSelect
-                  options={positionOptions}
-                  value={selectedPosition}
-                  onChange={handlePositionChange}
-                  placeholder="All Positions"
-                  searchPlaceholder="Search job position..."
-                />
-              ) : (
-                <select className="select-control" value={selectedPosition} onChange={e => handlePositionChange(e.target.value)}>
-                  {positionOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                </select>
-              )}
-            </div>
-          </div>
 
           {/* Status Filter */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>

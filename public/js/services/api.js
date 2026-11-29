@@ -122,7 +122,9 @@ class ApiService {
     getOne: (id) => this.request(`/jobs/${id}`),
     create: (data) => this.request('/jobs', { method: 'POST', body: data }),
     update: (id, data) => this.request(`/jobs/${id}`, { method: 'PUT', body: data }),
-    delete: (id) => this.request(`/jobs/${id}`, { method: 'DELETE' })
+    delete: (id) => this.request(`/jobs/${id}`, { method: 'DELETE' }),
+    assignCandidates: (id, data) => this.request(`/jobs/${id}/assign-candidates`, { method: 'POST', body: data }),
+    removeAssignedCandidate: (id, candidateId) => this.request(`/jobs/${id}/assign-candidates/${candidateId}`, { method: 'DELETE' })
   };
 
   milestones = {

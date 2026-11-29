@@ -175,6 +175,10 @@ class Database {
             if (!$colCheck) {
                 $pdo->exec("ALTER TABLE `jobs` ADD COLUMN `assigned_case_managers` TEXT NULL");
             }
+            $colCheck2 = $pdo->query("SHOW COLUMNS FROM `jobs` LIKE 'assigned_candidates'")->fetch();
+            if (!$colCheck2) {
+                $pdo->exec("ALTER TABLE `jobs` ADD COLUMN `assigned_candidates` LONGTEXT NULL");
+            }
         } catch (\Exception $e) {
             try {
                 $stmt = $pdo->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'jobs'");
@@ -655,6 +659,12 @@ class Database {
                 } else {
                     $j['assigned_case_managers'] = [];
                 }
+                if (!empty($j['assigned_candidates'])) {
+                    $decodedCand = is_string($j['assigned_candidates']) ? json_decode($j['assigned_candidates'], true) : $j['assigned_candidates'];
+                    $j['assigned_candidates'] = is_array($decodedCand) ? $decodedCand : [];
+                } else {
+                    $j['assigned_candidates'] = [];
+                }
                 return $j;
             }, $pdo->query("SELECT * FROM jobs ORDER BY id ASC")->fetchAll());
         } catch (Exception $e) {
@@ -931,8 +941,8 @@ class Database {
 
     private static function saveJobsToMySQL(PDO $pdo, array $jobs): void {
         try {
-            $stmt = $pdo->prepare("INSERT INTO jobs (id, job_code, job_title, company_name, employer_cr, department, salary_offered_bhd, vacancies_count, status, requirements, description, assigned_case_managers, created_at)
-                VALUES (:id, :job_code, :job_title, :company_name, :employer_cr, :department, :salary_offered_bhd, :vacancies_count, :status, :requirements, :description, :assigned_case_managers, :created_at)
+            $stmt = $pdo->prepare("INSERT INTO jobs (id, job_code, job_title, company_name, employer_cr, department, salary_offered_bhd, vacancies_count, status, requirements, description, assigned_case_managers, assigned_candidates, created_at)
+                VALUES (:id, :job_code, :job_title, :company_name, :employer_cr, :department, :salary_offered_bhd, :vacancies_count, :status, :requirements, :description, :assigned_case_managers, :assigned_candidates, :created_at)
                 ON DUPLICATE KEY UPDATE
                     job_code = VALUES(job_code),
                     job_title = VALUES(job_title),
@@ -944,7 +954,8 @@ class Database {
                     status = VALUES(status),
                     requirements = VALUES(requirements),
                     description = VALUES(description),
-                    assigned_case_managers = VALUES(assigned_case_managers)");
+                    assigned_case_managers = VALUES(assigned_case_managers),
+                    assigned_candidates = VALUES(assigned_candidates)");
 
             foreach ($jobs as $j) {
                 $status = strtolower(trim($j['status'] ?? 'active'));
@@ -957,6 +968,9 @@ class Database {
 
                 $assignedCms = $j['assigned_case_managers'] ?? [];
                 $cmsJson = !empty($assignedCms) ? (is_string($assignedCms) ? $assignedCms : json_encode($assignedCms, JSON_UNESCAPED_UNICODE)) : null;
+
+                $assignedCands = $j['assigned_candidates'] ?? [];
+                $candsJson = !empty($assignedCands) ? (is_string($assignedCands) ? $assignedCands : json_encode($assignedCands, JSON_UNESCAPED_UNICODE)) : null;
 
                 $stmt->execute([
                     ':id' => (int)$j['id'],
@@ -971,6 +985,7 @@ class Database {
                     ':requirements' => $j['requirements'] ?? '',
                     ':description' => $j['description'] ?? '',
                     ':assigned_case_managers' => $cmsJson,
+                    ':assigned_candidates' => $candsJson,
                     ':created_at' => $j['created_at'] ?? date('Y-m-d H:i:s')
                 ]);
             }

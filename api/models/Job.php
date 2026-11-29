@@ -303,6 +303,100 @@ class Job {
         return self::find($id);
     }
 
+    public static function assignCandidates(int $id, array $candidateIds, bool $markSent = false, ?string $actorName = null): ?array {
+        $store = Database::getStore();
+        $jobs = $store['jobs'] ?? [];
+        $candidates = $store['candidates'] ?? [];
+
+        $candMap = [];
+        foreach ($candidates as $c) {
+            $candMap[(int)$c['id']] = $c;
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $found = false;
+
+        foreach ($jobs as &$j) {
+            if ((int)$j['id'] === $id) {
+                $existing = is_array($j['assigned_candidates'] ?? null) ? $j['assigned_candidates'] : [];
+                $byId = [];
+                foreach ($existing as $item) {
+                    $cid = (int)($item['candidate_id'] ?? 0);
+                    if ($cid > 0) $byId[$cid] = $item;
+                }
+
+                foreach ($candidateIds as $cidRaw) {
+                    $cid = (int)$cidRaw;
+                    if ($cid <= 0 || !isset($candMap[$cid])) continue;
+                    $c = $candMap[$cid];
+                    $prev = $byId[$cid] ?? null;
+                    $isSent = $markSent || (!empty($prev['sent_to_employer']));
+                    $byId[$cid] = [
+                        'candidate_id'     => $cid,
+                        'ref_no'           => $c['ref_no'] ?? '',
+                        'full_name'        => $c['full_name'] ?? '',
+                        'cpr_no'           => $c['cpr_no'] ?? '',
+                        'phone'            => $c['phone'] ?? '',
+                        'email'            => $c['email'] ?? '',
+                        'education'        => $c['education'] ?? '',
+                        'gender'           => $c['gender'] ?? '',
+                        'hot_lists'        => is_array($c['hot_lists'] ?? null) ? $c['hot_lists'] : [],
+                        'assigned_by'      => $prev['assigned_by'] ?? ($actorName ?: 'System'),
+                        'assigned_at'      => $prev['assigned_at'] ?? $now,
+                        'sent_to_employer' => $isSent,
+                        'sent_at'          => $markSent ? $now : ($prev['sent_at'] ?? null)
+                    ];
+                }
+
+                if ($markSent && empty($candidateIds)) {
+                    foreach ($byId as &$item) {
+                        $item['sent_to_employer'] = true;
+                        if (empty($item['sent_at'])) $item['sent_at'] = $now;
+                    }
+                    unset($item);
+                }
+
+                $j['assigned_candidates'] = array_values($byId);
+                $j['updated_at'] = $now;
+                $found = true;
+                break;
+            }
+        }
+        unset($j);
+
+        if (!$found) return null;
+
+        $store['jobs'] = $jobs;
+        Database::saveStore($store);
+        return self::find($id);
+    }
+
+    public static function removeAssignedCandidate(int $id, int $candidateId): ?array {
+        $store = Database::getStore();
+        $jobs = $store['jobs'] ?? [];
+        $now = date('Y-m-d H:i:s');
+        $found = false;
+
+        foreach ($jobs as &$j) {
+            if ((int)$j['id'] === $id) {
+                $existing = is_array($j['assigned_candidates'] ?? null) ? $j['assigned_candidates'] : [];
+                $j['assigned_candidates'] = array_values(array_filter($existing, function ($item) use ($candidateId) {
+                    return (int)($item['candidate_id'] ?? 0) !== $candidateId;
+                }));
+                $j['updated_at'] = $now;
+                $found = true;
+                break;
+            }
+        }
+        unset($j);
+
+        if (!$found) return null;
+
+        $store['jobs'] = $jobs;
+        Database::saveStore($store);
+        return self::find($id);
+    }
+
     public static function delete(int $id): bool {
         $store = Database::getStore();
         $jobs = $store['jobs'] ?? [];

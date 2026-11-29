@@ -108,5 +108,57 @@ class JobController {
         Job::delete($id);
         Response::json(['id' => $id], 200, "Job position deleted successfully");
     }
+
+    public function assignCandidates($arg1, $arg2 = []): void {
+        $data = is_array($arg1) ? $arg1 : (is_array($arg2) ? $arg2 : []);
+        $params = is_array($arg2) ? $arg2 : [];
+        $id = is_numeric($arg1) ? (int)$arg1 : (int)($params['id'] ?? ($data['id'] ?? 0));
+
+        $job = Job::find($id);
+        if (!$job) {
+            Response::notFound("Job with ID {$id} not found");
+        }
+
+        $candidateIds = is_array($data['candidate_ids'] ?? null) ? $data['candidate_ids'] : [];
+        $markSent = !empty($data['mark_sent']);
+
+        if (empty($candidateIds) && !$markSent) {
+            Response::error('Please select at least one candidate to assign', 400);
+        }
+
+        $user = Auth::getCurrentUser();
+        $actorName = $user['full_name'] ?? ($user['username'] ?? 'System');
+        $updated = Job::assignCandidates($id, $candidateIds, $markSent, $actorName);
+
+        AuditLog::log(
+            $markSent ? 'JOB_CANDIDATES_SENT_TO_EMPLOYER' : 'JOB_CANDIDATES_ASSIGNED',
+            'job',
+            $id,
+            $job['job_code'] ?? null,
+            $markSent
+                ? "Marked assigned candidates as Sent to Employer ({$job['company_name']}) for {$job['job_title']}."
+                : "Assigned " . count($candidateIds) . " candidate(s) to {$job['job_title']} ({$job['company_name']}).",
+            $user
+        );
+
+        Response::json($updated, 200, $markSent ? 'Assigned candidates marked as sent to employer' : 'Candidates assigned to job successfully');
+    }
+
+    public function removeAssignedCandidate($arg1, $arg2 = []): void {
+        $params = is_array($arg2) ? $arg2 : [];
+        $id = is_numeric($arg1) ? (int)$arg1 : (int)($params['id'] ?? 0);
+        $candidateId = (int)($params['candidateId'] ?? 0);
+
+        if ($id <= 0 || $candidateId <= 0) {
+            Response::error('Job ID and Candidate ID are required', 400);
+        }
+
+        $updated = Job::removeAssignedCandidate($id, $candidateId);
+        if (!$updated) {
+            Response::notFound("Job with ID {$id} not found");
+        }
+
+        Response::json($updated, 200, 'Candidate removed from job assignment');
+    }
 }
 

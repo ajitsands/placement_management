@@ -164,6 +164,8 @@ $router->post('/jobs', [JobController::class, 'create']);
 $router->put('/jobs/{id}', [JobController::class, 'update']);
 $router->post('/jobs/{id}', [JobController::class, 'update']);
 $router->delete('/jobs/{id}', [JobController::class, 'delete']);
+$router->post('/jobs/{id}/assign-candidates', [JobController::class, 'assignCandidates']);
+$router->delete('/jobs/{id}/assign-candidates/{candidateId}', [JobController::class, 'removeAssignedCandidate']);
 
 // ==================== JOB INTERVIEWS & CANDIDATE EVALUATION MICRO ROUTES ====================
 $router->get('/interviews', [InterviewController::class, 'index']);

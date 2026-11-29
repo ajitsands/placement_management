@@ -52,6 +52,7 @@ function Modals({ state }) {
       )}
       {type === 'NEW_JOB' && <JobModal state={state} />}
       {type === 'EDIT_JOB' && <JobModal state={state} job={props?.job} />}
+      {type === 'ASSIGN_JOB_CANDIDATES' && <AssignJobCandidatesModal state={state} job={props?.job} />}
       {type === 'SCHEDULE_INTERVIEW' && (window.ScheduleInterviewModal ? <window.ScheduleInterviewModal state={state} initialJob={props?.job} initialJobId={props?.jobId || props?.job?.id} /> : null)}
       {type === 'JOB_INTERVIEWS' && (window.JobInterviewsModal ? <window.JobInterviewsModal state={state} job={props?.job} jobId={props?.jobId || props?.job?.id} initialInterviewId={props?.interviewId} /> : null)}
       {type === 'PLACEMENT_DOSSIER' && <PlacementDossierModal state={state} candidate={props?.candidate} />}
@@ -10382,5 +10383,401 @@ function CaseManagerActivitiesModal({ state, targetCM }) {
 
 
 
+
+function AssignJobCandidatesModal({ state, job: initialJob }) {
+  const { jobs = [], candidates = [], settings = {} } = state || {};
+  const liveJob = (jobs || []).find(j => Number(j.id) === Number(initialJob?.id)) || initialJob;
+  if (!liveJob) return null;
+
+  const [selectedHotTags, setSelectedHotTags] = useState([]); // Empty = All
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [saving, setSaving] = useState(false);
+
+  const assignedList = Array.isArray(liveJob.assigned_candidates) ? liveJob.assigned_candidates : [];
+  const assignedIdSet = useMemo(() => new Set(assignedList.map(a => Number(a.candidate_id))), [assignedList]);
+
+  const hotListOptions = useMemo(() => {
+    const defaults = ['Priority Placement', 'VIP / Executive', 'Immediate Joiner', 'High Demand Skill', 'Tamkeen Priority'];
+    let configured = [];
+    const raw = settings?.hot_list_options;
+    if (Array.isArray(raw)) {
+      configured = raw;
+    } else if (typeof raw === 'string' && raw.trim() !== '') {
+      try {
+        const parsed = JSON.parse(raw);
+        configured = Array.isArray(parsed) ? parsed : raw.split(',').map(s => s.trim()).filter(Boolean);
+      } catch (e) {
+        configured = raw.split(',').map(s => s.trim()).filter(Boolean);
+      }
+    }
+    const set = new Set((configured.length > 0 ? configured : defaults).map(t => String(t).trim()).filter(Boolean));
+    (candidates || []).forEach(c => {
+      if (Array.isArray(c.hot_lists)) {
+        c.hot_lists.forEach(t => {
+          const clean = String(t || '').trim();
+          if (clean) set.add(clean);
+        });
+      }
+    });
+    return Array.from(set);
+  }, [settings?.hot_list_options, candidates]);
+
+  const poolCandidates = useMemo(() => {
+    return (candidates || []).filter(c => {
+      const st = String(c.status || 'registered').toLowerCase();
+      if (['placed', 'active', 'completed', 'resigned'].includes(st)) return false;
+      if (selectedHotTags.length > 0) {
+        const cTags = Array.isArray(c.hot_lists) ? c.hot_lists.map(t => String(t || '').trim().toLowerCase()) : [];
+        const hasMatch = selectedHotTags.some(tag => cTags.includes(tag.toLowerCase()));
+        if (!hasMatch) return false;
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const hay = `${c.full_name || ''} ${c.ref_no || ''} ${c.cpr_no || ''} ${c.phone || ''} ${c.education || ''} ${(c.hot_lists || []).join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [candidates, selectedHotTags, searchQuery]);
+
+  const toggleHotTag = (tag) => {
+    setSelectedHotTags(prev =>
+      prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]
+    );
+  };
+
+  const toggleCandidate = (id) => {
+    const numId = Number(id);
+    setSelectedIds(prev => prev.includes(numId) ? prev.filter(x => x !== numId) : [...prev, numId]);
+  };
+
+  const handleAssignSelected = async (markSent = false) => {
+    if (!markSent && selectedIds.length === 0) {
+      window.AppStore.showNotification('Please select at least one candidate from the pool.', 'warning');
+      return;
+    }
+    setSaving(true);
+    try {
+      await window.api.jobs.assignCandidates(liveJob.id, {
+        candidate_ids: selectedIds,
+        mark_sent: markSent
+      });
+      setSelectedIds([]);
+      await window.AppStore.refreshData();
+      window.AppStore.showNotification(
+        markSent
+          ? `Assigned candidates marked as Sent to ${liveJob.company_name}!`
+          : `Assigned ${selectedIds.length} candidate(s) to ${liveJob.job_title}!`,
+        'success'
+      );
+    } catch (err) {
+      window.AppStore.showNotification('Error assigning candidates: ' + err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRemoveAssigned = async (candidateId) => {
+    setSaving(true);
+    try {
+      await window.api.jobs.removeAssignedCandidate(liveJob.id, candidateId);
+      await window.AppStore.refreshData();
+      window.AppStore.showNotification('Candidate removed from job assignment.', 'info');
+    } catch (err) {
+      window.AppStore.showNotification('Error removing candidate: ' + err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleExportAssignedCSV = () => {
+    if (assignedList.length === 0) {
+      window.AppStore.showNotification('No assigned candidates to export.', 'warning');
+      return;
+    }
+    const headers = [
+      'Job Code',
+      'Job Title',
+      'Employer',
+      'Candidate Ref No',
+      'Full Name',
+      'CPR No',
+      'Gender',
+      'Education',
+      'Phone',
+      'Email',
+      'Hot List Tags',
+      'Sent to Employer',
+      'Sent Date'
+    ];
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = assignedList.map(a => [
+      liveJob.job_code || '',
+      liveJob.job_title || '',
+      liveJob.company_name || '',
+      a.ref_no || '',
+      a.full_name || '',
+      a.cpr_no || '',
+      a.gender || '',
+      a.education || '',
+      a.phone || '',
+      a.email || '',
+      Array.isArray(a.hot_lists) ? a.hot_lists.join(', ') : '',
+      a.sent_to_employer ? 'Yes' : 'No',
+      a.sent_at ? (window.formatAppDate ? window.formatAppDate(a.sent_at) : a.sent_at) : ''
+    ]);
+    const csv = '\uFEFF' + [headers.map(esc).join(','), ...rows.map(r => r.map(esc).join(','))].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const safeCode = (liveJob.job_code || 'JOB').replace(/[^a-zA-Z0-9_-]/g, '_');
+    link.href = url;
+    link.download = `${safeCode}_Assigned_Candidates.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 500);
+  };
+
+  return (
+    <div className="modal-content" style={{ maxWidth: '1080px', width: '96vw', maxHeight: '93vh', overflowY: 'auto' }}>
+      <div className="modal-header">
+        <div>
+          <h2 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <span>👥</span> Assign Candidates & Send to Employer
+          </h2>
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+            <strong>{liveJob.job_title}</strong> ({liveJob.job_code}) &bull; Employer: <strong>{liveJob.company_name}</strong>
+          </div>
+        </div>
+        <button className="modal-close-btn" onClick={() => window.AppStore.closeModal()}>✕</button>
+      </div>
+
+      <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        {/* Section 1: Filter Candidate Pool by Hot List (Default All, Multi-Tag) */}
+        <div style={{ background: 'var(--bg-tertiary)', border: '1px solid var(--border-light)', borderRadius: 'var(--radius-md)', padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <strong style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>
+              🔥 Filter Pool by Hot List Tags (Default: All)
+            </strong>
+            <input
+              type="text"
+              className="input-control"
+              style={{ width: '260px', padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+              placeholder="🔍 Search Name, Ref No, CPR, Education..."
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+            />
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center' }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${selectedHotTags.length === 0 ? 'btn-primary' : 'btn-outline'}`}
+              style={{ borderRadius: '999px', fontSize: '0.74rem', padding: '0.2rem 0.65rem' }}
+              onClick={() => setSelectedHotTags([])}
+            >
+              All ({candidates.filter(c => !['placed', 'active', 'completed', 'resigned'].includes(String(c.status || '').toLowerCase())).length})
+            </button>
+            {hotListOptions.map(tag => {
+              const active = selectedHotTags.includes(tag);
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  className={`btn btn-sm ${active ? 'btn-primary' : 'btn-outline'}`}
+                  style={{ borderRadius: '999px', fontSize: '0.74rem', padding: '0.2rem 0.65rem' }}
+                  onClick={() => toggleHotTag(tag)}
+                >
+                  🔥 {tag} {active ? '✓' : ''}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Pool Candidate Selection List */}
+          <div style={{ maxHeight: '220px', overflowY: 'auto', background: 'var(--bg-card)', border: '1px solid var(--border-light)', borderRadius: '6px' }}>
+            {poolCandidates.length > 0 ? poolCandidates.map(c => {
+              const checked = selectedIds.includes(Number(c.id));
+              const alreadyAssigned = assignedIdSet.has(Number(c.id));
+              return (
+                <label
+                  key={c.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.75rem',
+                    padding: '0.45rem 0.75rem',
+                    borderBottom: '1px solid var(--border-light)',
+                    cursor: 'pointer',
+                    background: checked ? 'rgba(37, 99, 235, 0.06)' : 'transparent'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleCandidate(c.id)}
+                    />
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--text-primary)' }}>
+                        {c.full_name} <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.74rem', color: 'var(--primary)' }}>({c.ref_no})</span>
+                        {alreadyAssigned && (
+                          <span className="badge badge-success" style={{ marginLeft: '0.4rem', fontSize: '0.66rem' }}>Already Assigned</span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                        CPR: {c.cpr_no} • {c.education || 'N/A'} {c.phone ? `• 📞 ${c.phone}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', justifyContent: 'flex-end' }}>
+                    {(c.hot_lists || []).map((t, i) => (
+                      <span key={i} style={{ fontSize: '0.66rem', fontWeight: 700, padding: '0.06rem 0.4rem', borderRadius: '999px', background: 'rgba(249,115,22,0.12)', color: '#c2410c', border: '1px solid rgba(249,115,22,0.3)' }}>
+                        🔥 {t}
+                      </span>
+                    ))}
+                  </div>
+                </label>
+              );
+            }) : (
+              <div style={{ padding: '1rem', textAlign: 'center', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                No pool candidates match the selected Hot List tags or search query.
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', gap: '0.4rem' }}>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setSelectedIds(poolCandidates.map(c => Number(c.id)))}
+                disabled={poolCandidates.length === 0}
+              >
+                Select All Filtered ({poolCandidates.length})
+              </button>
+              {selectedIds.length > 0 && (
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setSelectedIds([])}>
+                  Clear Selection ({selectedIds.length})
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={saving || selectedIds.length === 0}
+              onClick={() => handleAssignSelected(false)}
+            >
+              {saving ? 'Saving...' : `➕ Assign Selected (${selectedIds.length})`}
+            </button>
+          </div>
+        </div>
+
+        {/* Section 2: Assigned Candidates for this Job + Send to Employer & Excel Export */}
+        <div style={{ border: '1px solid var(--border-light)', borderRadius: 'var(--radius-md)', padding: '0.85rem 1rem', background: 'var(--bg-card)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.65rem' }}>
+            <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+              📋 Assigned Candidates ({assignedList.length})
+            </strong>
+            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={handleExportAssignedCSV}
+                disabled={assignedList.length === 0}
+                style={{ fontWeight: 700 }}
+              >
+                📥 Export to Excel
+              </button>
+              <button
+                type="button"
+                className="btn btn-success btn-sm"
+                onClick={() => handleAssignSelected(true)}
+                disabled={saving || assignedList.length === 0}
+                style={{ fontWeight: 700 }}
+              >
+                📤 Mark & Send to Employer
+              </button>
+            </div>
+          </div>
+
+          {assignedList.length > 0 ? (
+            <div style={{ maxHeight: '220px', overflowY: 'auto', border: '1px solid var(--border-light)', borderRadius: '6px' }}>
+              <table className="data-table" style={{ width: '100%', fontSize: '0.8rem', borderCollapse: 'collapse' }}>
+                <thead style={{ background: 'var(--bg-tertiary)' }}>
+                  <tr>
+                    <th style={{ padding: '0.45rem 0.6rem', textAlign: 'left' }}>Candidate</th>
+                    <th style={{ padding: '0.45rem 0.6rem', textAlign: 'left' }}>Contact</th>
+                    <th style={{ padding: '0.45rem 0.6rem', textAlign: 'left' }}>Hot List</th>
+                    <th style={{ padding: '0.45rem 0.6rem', textAlign: 'left' }}>Employer Status</th>
+                    <th style={{ padding: '0.45rem 0.6rem', textAlign: 'center' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {assignedList.map((a, idx) => (
+                    <tr key={a.candidate_id || idx} style={{ borderTop: '1px solid var(--border-light)' }}>
+                      <td style={{ padding: '0.45rem 0.6rem' }}>
+                        <strong>{a.full_name}</strong>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                          {a.ref_no} • CPR: {a.cpr_no}
+                        </div>
+                      </td>
+                      <td style={{ padding: '0.45rem 0.6rem' }}>
+                        <div>{a.phone || '—'}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{a.email || ''}</div>
+                      </td>
+                      <td style={{ padding: '0.45rem 0.6rem' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px' }}>
+                          {(a.hot_lists || []).map((t, i) => (
+                            <span key={i} style={{ fontSize: '0.66rem', fontWeight: 700, padding: '0.05rem 0.35rem', borderRadius: '999px', background: 'rgba(249,115,22,0.12)', color: '#c2410c' }}>
+                              🔥 {t}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td style={{ padding: '0.45rem 0.6rem' }}>
+                        {a.sent_to_employer ? (
+                          <span className="badge badge-success" style={{ fontSize: '0.7rem', fontWeight: 700 }}>
+                            ✓ Sent {a.sent_at ? `(${window.formatAppDate ? window.formatAppDate(a.sent_at) : a.sent_at})` : ''}
+                          </span>
+                        ) : (
+                          <span className="badge badge-warning" style={{ fontSize: '0.7rem', fontWeight: 700 }}>
+                            ⏳ Assigned (Pending Send)
+                          </span>
+                        )}
+                      </td>
+                      <td style={{ padding: '0.45rem 0.6rem', textAlign: 'center' }}>
+                        <button
+                          type="button"
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)' }}
+                          onClick={() => handleRemoveAssigned(a.candidate_id)}
+                          title="Remove from job"
+                          disabled={saving}
+                        >
+                          🗑️
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div style={{ textAlign: 'center', padding: '0.85rem', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              No candidates assigned to this job yet. Select candidates above and click Assign.
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <button type="button" className="btn btn-primary" onClick={() => window.AppStore.closeModal()}>Close</button>
+      </div>
+    </div>
+  );
+}
 
 window.Modals = Modals;
