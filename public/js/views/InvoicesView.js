@@ -5,17 +5,33 @@
  */
 
 function InvoicesView({ state }) {
-  const { useState, useMemo } = React;
-  const { claims = [], milestones = [], candidates = [], invoices = [], settings = {} } = state || {};
+  const { useState, useMemo, useEffect } = React;
+  const { claims = [], milestones = [], candidates = [], invoices = [], caseManagers = [], currentUser = {}, settings = {} } = state || {};
+  const isAdminOrSuper = currentUser?.role === 'superadmin' || currentUser?.role === 'admin';
   const currency = settings.currency || 'BHD';
 
   const currentMonthStr = new Date().toISOString().slice(0, 7); // YYYY-MM
   const [activeTab, setActiveTab] = useState('uninvoiced'); // 'uninvoiced' | 'invoices'
+  const [scopeFilter, setScopeFilter] = useState(() => {
+    const saved = sessionStorage.getItem('sands_claims_inv_scope');
+    return saved === 'global' ? 'global' : 'mine';
+  });
+  const [selectedCaseManager, setSelectedCaseManager] = useState('');
   const [selectedMonth, setSelectedMonth] = useState(currentMonthStr);
   const [allMonths, setAllMonths] = useState(true);
   const [selectedEmployer, setSelectedEmployer] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClaimIds, setSelectedClaimIds] = useState([]);
+
+  useEffect(() => {
+    setScopeFilter('mine');
+    setSelectedCaseManager('');
+  }, [currentUser?.id, currentUser?.role]);
+
+  const handleScopeChange = (val) => {
+    setScopeFilter(val);
+    sessionStorage.setItem('sands_claims_inv_scope', val);
+  };
 
   // Generate Invoice Modal state
   const [isGenerateOpen, setIsGenerateOpen] = useState(false);
@@ -76,20 +92,103 @@ function InvoicesView({ state }) {
           employer_cr: cl.employer_cr || cand.employer_cr || '',
           milestone_title: cl.milestone_title || ms.milestone_title || cl.claim_type || 'Milestone Claim',
           due_date: dueDate,
-          amount_bhd: Number(cl.claim_amount_bhd || 0)
+          amount_bhd: Number(cl.claim_amount_bhd || 0),
+          case_manager_id: cl.case_manager_id || cand.case_manager_id || null,
+          case_manager_name: cl.case_manager_name || cand.case_manager_name || '',
+          assigned_case_managers: Array.isArray(cand.assigned_case_managers) ? cand.assigned_case_managers : []
         };
       })
       .sort((a, b) => String(a.due_date || '').localeCompare(String(b.due_date || '')));
   }, [claims, invoicedClaimIdSet, candidateMap, milestoneMap]);
 
+  const isUserMatch = (cm) => {
+    if (!cm || !currentUser) return false;
+    if (cm.id && currentUser.id && Number(cm.id) === Number(currentUser.id)) return true;
+    const myCode = String(currentUser.case_manager_code || '').trim().toLowerCase();
+    const myFull = String(currentUser.full_name || '').trim().toLowerCase();
+    const myUser = String(currentUser.username || '').trim().toLowerCase();
+    const cmName = String(cm.name || cm.full_name || '').trim().toLowerCase();
+    const cmUser = String(cm.username || '').trim().toLowerCase();
+    const cmCode = String(cm.code || cm.case_manager_code || '').trim().toLowerCase();
+    if (myUser && (cmUser === myUser || cmName === myUser)) return true;
+    if (myFull && (cmName === myFull || cmUser === myFull)) return true;
+    if (myCode && (cmCode === myCode || cmName === myCode)) return true;
+    return false;
+  };
+
+  const isMineItem = (it) => {
+    if (!currentUser) return false;
+    const assigned = Array.isArray(it.assigned_case_managers) ? it.assigned_case_managers : [];
+    if (assigned.length > 0 && assigned.some(isUserMatch)) return true;
+    if (it.case_manager_id && currentUser.id && Number(it.case_manager_id) === Number(currentUser.id)) return true;
+    const cmName = String(it.case_manager_name || '').trim().toLowerCase();
+    const myCode = String(currentUser.case_manager_code || '').trim().toLowerCase();
+    const myFull = String(currentUser.full_name || '').trim().toLowerCase();
+    const myUser = String(currentUser.username || '').trim().toLowerCase();
+    if (myCode && cmName === myCode) return true;
+    if (myFull && cmName === myFull) return true;
+    if (myUser && cmName === myUser) return true;
+    return false;
+  };
+
+  const isMineInvoice = (inv) => {
+    const items = Array.isArray(inv.items) ? inv.items : [];
+    if (items.some(it => isMineItem(it))) return true;
+    return isMineItem({ case_manager_name: inv.created_by });
+  };
+
+  const matchesCaseManagerFilter = (it, targetCm) => {
+    if (!targetCm) return true;
+    const t = String(targetCm).trim().toLowerCase();
+    if (String(it.case_manager_name || '').trim().toLowerCase() === t) return true;
+    const assigned = Array.isArray(it.assigned_case_managers) ? it.assigned_case_managers : [];
+    return assigned.some(cm =>
+      String(cm.code || cm.case_manager_code || '').trim().toLowerCase() === t ||
+      String(cm.name || cm.full_name || '').trim().toLowerCase() === t ||
+      String(cm.username || '').trim().toLowerCase() === t
+    );
+  };
+
+  const scopedUninvoiced = useMemo(() => {
+    if (!isAdminOrSuper && scopeFilter === 'mine') {
+      return uninvoicedItems.filter(isMineItem);
+    }
+    return uninvoicedItems;
+  }, [uninvoicedItems, isAdminOrSuper, scopeFilter, currentUser]);
+
+  const scopedInvoices = useMemo(() => {
+    if (!isAdminOrSuper && scopeFilter === 'mine') {
+      return (invoices || []).filter(isMineInvoice);
+    }
+    return invoices || [];
+  }, [invoices, isAdminOrSuper, scopeFilter, currentUser]);
+
+  const filteredInvoices = useMemo(() => {
+    return scopedInvoices.filter(inv => {
+      if (selectedCaseManager) {
+        const items = Array.isArray(inv.items) ? inv.items : [];
+        if (!items.some(it => matchesCaseManagerFilter(it, selectedCaseManager))) return false;
+      }
+      if (selectedEmployer && inv.company_name !== selectedEmployer) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const itemsStr = (inv.items || []).map(it => `${it.candidate_name || ''} ${it.candidate_ref || ''}`).join(' ');
+        const hay = `${inv.invoice_no || ''} ${inv.company_name || ''} ${itemsStr}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [scopedInvoices, selectedCaseManager, selectedEmployer, searchQuery]);
+
   const employersList = useMemo(() => {
     const set = new Set();
-    uninvoicedItems.forEach(it => { if (it.company_name) set.add(it.company_name); });
+    scopedUninvoiced.forEach(it => { if (it.company_name) set.add(it.company_name); });
     return Array.from(set).sort();
-  }, [uninvoicedItems]);
+  }, [scopedUninvoiced]);
 
   const filteredUninvoiced = useMemo(() => {
-    return uninvoicedItems.filter(it => {
+    return scopedUninvoiced.filter(it => {
+      if (selectedCaseManager && !matchesCaseManagerFilter(it, selectedCaseManager)) return false;
       if (!allMonths && selectedMonth) {
         if (!String(it.due_date || '').startsWith(selectedMonth)) return false;
       }
@@ -101,7 +200,7 @@ function InvoicesView({ state }) {
       }
       return true;
     });
-  }, [uninvoicedItems, allMonths, selectedMonth, selectedEmployer, searchQuery]);
+  }, [scopedUninvoiced, selectedCaseManager, allMonths, selectedMonth, selectedEmployer, searchQuery]);
 
   const selectedItems = useMemo(() => {
     const idSet = new Set(selectedClaimIds.map(Number));
@@ -287,6 +386,48 @@ function InvoicesView({ state }) {
         </div>
       </div>
 
+      {/* Case Manager Scope Switcher: My View vs Global View */}
+      {!isAdminOrSuper && (
+        <div
+          className="card"
+          style={{
+            padding: '0.5rem 0.85rem',
+            marginBottom: '0.75rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.65rem',
+            background: 'var(--bg-secondary)'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-secondary)' }}>View Scope:</span>
+            <div style={{ display: 'inline-flex', background: 'var(--bg-tertiary)', border: '1px solid var(--border-light)', borderRadius: '999px', padding: '3px', gap: '3px' }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${scopeFilter === 'mine' ? 'btn-primary' : 'btn-ghost'}`}
+                style={{ borderRadius: '999px', fontSize: '0.78rem', fontWeight: 700, padding: '0.28rem 0.8rem' }}
+                onClick={() => handleScopeChange('mine')}
+              >
+                👤 My View ({uninvoicedItems.filter(isMineItem).length})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${scopeFilter === 'global' ? 'btn-primary' : 'btn-ghost'}`}
+                style={{ borderRadius: '999px', fontSize: '0.78rem', fontWeight: 700, padding: '0.28rem 0.8rem' }}
+                onClick={() => handleScopeChange('global')}
+              >
+                🌐 Global View ({uninvoicedItems.length})
+              </button>
+            </div>
+          </div>
+          <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+            {scopeFilter === 'mine' ? 'Showing items assigned to you' : 'Showing all items across all case managers'}
+          </span>
+        </div>
+      )}
+
       {/* Tabs */}
       <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.85rem', flexWrap: 'wrap' }}>
         <button
@@ -295,7 +436,7 @@ function InvoicesView({ state }) {
           style={{ borderRadius: 'var(--radius-full)', padding: '0.35rem 0.9rem', fontSize: '0.82rem', fontWeight: 700 }}
           onClick={() => setActiveTab('uninvoiced')}
         >
-          ⏳ Monthly Uninvoiced ({uninvoicedItems.length})
+          ⏳ Monthly Uninvoiced ({scopedUninvoiced.length})
         </button>
         <button
           type="button"
@@ -303,7 +444,7 @@ function InvoicesView({ state }) {
           style={{ borderRadius: 'var(--radius-full)', padding: '0.35rem 0.9rem', fontSize: '0.82rem', fontWeight: 700 }}
           onClick={() => setActiveTab('invoices')}
         >
-          🧾 Generated Invoices ({(invoices || []).length})
+          🧾 Generated Invoices ({scopedInvoices.length})
         </button>
       </div>
 
@@ -332,6 +473,23 @@ function InvoicesView({ state }) {
                   />
                 </div>
               )}
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>👔 Case Manager:</span>
+                <select
+                  className="select-control"
+                  style={{ padding: '0.3rem 0.65rem', fontSize: '0.8rem', minWidth: '155px', width: 'auto' }}
+                  value={selectedCaseManager}
+                  onChange={e => setSelectedCaseManager(e.target.value)}
+                >
+                  <option value="">All Case Managers</option>
+                  {(caseManagers || []).map(cm => (
+                    <option key={cm.id || cm.username} value={cm.case_manager_code || cm.full_name}>
+                      {cm.full_name} ({cm.case_manager_code || 'CM'})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                 <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>🏢 Employer:</span>
@@ -447,7 +605,34 @@ function InvoicesView({ state }) {
         </div>
       ) : (
         /* Generated Invoices List */
-        <div className="card" style={{ overflowX: 'auto' }}>
+        <div>
+          <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>👔 Case Manager:</span>
+              <select
+                className="select-control"
+                style={{ padding: '0.3rem 0.65rem', fontSize: '0.8rem', minWidth: '155px', width: 'auto' }}
+                value={selectedCaseManager}
+                onChange={e => setSelectedCaseManager(e.target.value)}
+              >
+                <option value="">All Case Managers</option>
+                {(caseManagers || []).map(cm => (
+                  <option key={cm.id || cm.username} value={cm.case_manager_code || cm.full_name}>
+                    {cm.full_name} ({cm.case_manager_code || 'CM'})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <input
+              type="text"
+              className="input-control"
+              style={{ width: '250px', padding: '0.3rem 0.65rem', fontSize: '0.8rem' }}
+              placeholder="🔍 Search Invoice No, Candidate, Ref..."
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+            />
+          </div>
+          <div className="card" style={{ overflowX: 'auto' }}>
           <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
             <thead>
               <tr style={{ background: 'var(--bg-tertiary)', textAlign: 'left' }}>
@@ -461,7 +646,7 @@ function InvoicesView({ state }) {
               </tr>
             </thead>
             <tbody>
-              {(invoices || []).length > 0 ? (invoices || []).map(inv => (
+              {filteredInvoices.length > 0 ? filteredInvoices.map(inv => (
                 <tr key={inv.id} style={{ borderTop: '1px solid var(--border-light)' }}>
                   <td style={{ padding: '0.65rem 0.75rem', fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--primary)' }}>
                     {inv.invoice_no}
@@ -518,6 +703,7 @@ function InvoicesView({ state }) {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
