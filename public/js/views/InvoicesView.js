@@ -92,9 +92,28 @@ function InvoicesView({ state }) {
     }
   };
 
+  const fetchLatestInvoices = async () => {
+    if (!window.api?.invoices?.getAll) return;
+    try {
+      const res = await window.api.invoices.getAll();
+      if (Array.isArray(res?.invoices) && window.AppStore?.setState) {
+        window.AppStore.setState({ invoices: res.invoices });
+      }
+    } catch (e) {
+      console.error('Failed to load invoices', e);
+    }
+  };
+
+  useEffect(() => {
+    fetchLatestInvoices();
+    fetchInvoiceLogs();
+  }, [currentUser?.id]);
+
   useEffect(() => {
     if (activeTab === 'logs') {
       fetchInvoiceLogs();
+    } else if (activeTab === 'invoices') {
+      fetchLatestInvoices();
     }
   }, [activeTab]);
 
@@ -477,7 +496,17 @@ function InvoicesView({ state }) {
       });
       setIsGenerateOpen(false);
       setSelectedClaimIds([]);
-      await window.AppStore.refreshData(true);
+      if (created && created.id && window.AppStore?.setState) {
+        const prevInvoices = Array.isArray(window.AppStore.getState?.().invoices) ? window.AppStore.getState().invoices : [];
+        if (!prevInvoices.some(iv => Number(iv.id) === Number(created.id))) {
+          window.AppStore.setState({ invoices: [created, ...prevInvoices] });
+        }
+      }
+      await Promise.all([
+        window.AppStore.refreshData(true),
+        fetchLatestInvoices(),
+        fetchInvoiceLogs()
+      ]);
       window.AppStore.showNotification(`Invoice ${created.invoice_no || invoiceNo} generated successfully!`, 'success');
       setActiveTab('invoices');
     } catch (err) {
@@ -490,7 +519,11 @@ function InvoicesView({ state }) {
   const handleMarkPaid = async (inv) => {
     try {
       await window.api.invoices.update(inv.id, { status: 'paid' });
-      await window.AppStore.refreshData(true);
+      await Promise.all([
+        window.AppStore.refreshData(true),
+        fetchLatestInvoices(),
+        fetchInvoiceLogs()
+      ]);
       window.AppStore.showNotification(`Invoice ${inv.invoice_no} marked as Paid.`, 'success');
     } catch (err) {
       window.AppStore.showNotification('Error updating invoice: ' + err.message, 'error');
@@ -512,7 +545,11 @@ function InvoicesView({ state }) {
     }
     try {
       await window.api.invoices.delete(inv.id);
-      await window.AppStore.refreshData(true);
+      await Promise.all([
+        window.AppStore.refreshData(true),
+        fetchLatestInvoices(),
+        fetchInvoiceLogs()
+      ]);
       window.AppStore.showNotification(`Invoice ${inv.invoice_no} deleted.`, 'info');
     } catch (err) {
       window.AppStore.showNotification('Error deleting invoice: ' + err.message, 'error');
@@ -522,6 +559,8 @@ function InvoicesView({ state }) {
   const handlePrintInvoice = async (inv) => {
     try {
       await window.api.invoices.update(inv.id, { increment_count: true });
+      fetchLatestInvoices();
+      fetchInvoiceLogs();
       window.AppStore.refreshData(true);
     } catch (e) {}
     const win = window.open('', '_blank', 'width=900,height=700');

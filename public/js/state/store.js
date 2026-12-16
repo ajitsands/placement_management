@@ -535,7 +535,7 @@ class AppStoreClass {
         ? (activeUser.case_manager_code || activeUser.full_name)
         : null;
 
-      const [kpisRes, candRes, jobsRes, eventsRes, intRes, chkRes, docCatsRes, msRes, claimsRes, dispRes, payRes, actRes] = await Promise.all([
+      const [kpisRes, candRes, jobsRes, eventsRes, intRes, chkRes, docCatsRes, msRes, claimsRes, dispRes, payRes, invRes, actRes] = await Promise.all([
         window.api.reports.getKPIs(),
         window.api.candidates.getAll(),
         window.api.jobs.getAll().catch(() => ({ jobs: [] })),
@@ -547,6 +547,7 @@ class AppStoreClass {
         window.api.claims.getAll(),
         window.api.disputes.getAll(),
         window.api.payments.getAll(),
+        window.api.invoices ? window.api.invoices.getAll().catch(() => ({ invoices: [] })) : Promise.resolve({ invoices: [] }),
         targetCM ? window.api.activities.getByCaseManager(targetCM).catch(() => ({ activities: [] })) : Promise.resolve({ activities: [] })
       ]);
 
@@ -567,6 +568,7 @@ class AppStoreClass {
         claims: claimsRes?.claims || [],
         disputes: dispRes?.disputes || [],
         payments: payRes?.payments || [],
+        invoices: Array.isArray(invRes?.invoices) ? invRes.invoices : (this.state.invoices || []),
         users: usersList || [],
         caseManagerActivities: actRes?.activities || []
       });
