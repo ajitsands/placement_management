@@ -18,11 +18,34 @@ function InvoicesView({ state }) {
   const [selectedCaseManager, setSelectedCaseManager] = useState('');
   const [dueFrom, setDueFrom] = useState('');
   const [dueTo, setDueTo] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'undisputed' | 'disputed'
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'unsettled' | 'settled' | 'disputed' | 'terminated'
   const [invoiceCountFilter, setInvoiceCountFilter] = useState('all'); // 'all' | 'uninvoiced' | 'invoiced'
   const [selectedEmployer, setSelectedEmployer] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClaimIds, setSelectedClaimIds] = useState([]);
+
+  // Invoice Report Tab Filters (with Month/Year or From/To Date)
+  const nowObj = new Date();
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const defaultRepMonth = `${nowObj.getFullYear()}-${pad2(nowObj.getMonth() + 1)}`;
+  const defaultRepStart = `${defaultRepMonth}-01`;
+  const defaultRepEnd = `${defaultRepMonth}-${pad2(new Date(nowObj.getFullYear(), nowObj.getMonth() + 1, 0).getDate())}`;
+  const [reportMonth, setReportMonth] = useState(defaultRepMonth);
+  const [reportDateFrom, setReportDateFrom] = useState(defaultRepStart);
+  const [reportDateTo, setReportDateTo] = useState(defaultRepEnd);
+  const [reportBillingFilter, setReportBillingFilter] = useState('all'); // 'all' | 'invoiced' | 'uninvoiced'
+
+  const handleReportMonthChange = (ym) => {
+    setReportMonth(ym);
+    if (!ym) return;
+    const [yStr, mStr] = ym.split('-');
+    const y = parseInt(yStr, 10);
+    const m = parseInt(mStr, 10);
+    if (!y || !m) return;
+    const endDay = new Date(y, m, 0).getDate();
+    setReportDateFrom(`${ym}-01`);
+    setReportDateTo(`${ym}-${pad2(endDay)}`);
+  };
 
   useEffect(() => {
     setScopeFilter('mine');
@@ -287,19 +310,116 @@ function InvoicesView({ state }) {
       if (invoiceCountFilter === 'uninvoiced' && it.invoiced_count > 0) return false;
       if (invoiceCountFilter === 'invoiced' && it.invoiced_count === 0) return false;
       if (selectedCaseManager && !matchesCaseManagerFilter(it, selectedCaseManager)) return false;
-      if (dueFrom && String(it.due_date || '') < dueFrom) return false;
-      if (dueTo && String(it.due_date || '') > dueTo) return false;
-      if (statusFilter === 'disputed' && !it.is_disputed) return false;
-      if (statusFilter === 'undisputed' && it.is_disputed) return false;
+      if (statusFilter !== 'all') {
+        const st = String(it.claim_status || 'unsettled').toLowerCase();
+        if (statusFilter === 'disputed') {
+          if (!it.is_disputed && st !== 'disputed') return false;
+        } else if (statusFilter === 'unsettled') {
+          if (st === 'settled' || st === 'disputed' || st === 'terminated' || it.is_disputed) return false;
+        } else if (st !== statusFilter) {
+          return false;
+        }
+      }
       if (selectedEmployer && it.company_name !== selectedEmployer) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const hay = `${it.candidate_name} ${it.candidate_ref} ${it.company_name} ${it.claim_ref} ${it.milestone_title} ${it.dispute_ref}`.toLowerCase();
+        const hay = `${it.candidate_name} ${it.candidate_ref} ${it.company_name} ${it.claim_ref} ${it.milestone_title} ${it.dispute_ref} ${it.claim_status}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [scopedUninvoiced, invoiceCountFilter, selectedCaseManager, dueFrom, dueTo, statusFilter, selectedEmployer, searchQuery]);
+  }, [scopedUninvoiced, invoiceCountFilter, selectedCaseManager, statusFilter, selectedEmployer, searchQuery]);
+
+  // Invoice Report Data (date-filtered across all scoped items)
+  const reportData = useMemo(() => {
+    return scopedUninvoiced.filter(it => {
+      const pDate = String(it.due_date || '').split('T')[0].split(' ')[0];
+      if (reportDateFrom && (!pDate || pDate < reportDateFrom)) return false;
+      if (reportDateTo && (!pDate || pDate > reportDateTo)) return false;
+      if (reportBillingFilter === 'invoiced' && it.invoiced_count === 0) return false;
+      if (reportBillingFilter === 'uninvoiced' && it.invoiced_count > 0) return false;
+      if (selectedCaseManager && !matchesCaseManagerFilter(it, selectedCaseManager)) return false;
+      if (selectedEmployer && it.company_name !== selectedEmployer) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const invNosStr = (it.invoiced_nos || []).join(' ');
+        const actorsStr = (it.invoiced_list || []).map(iv => iv.created_by || '').join(' ');
+        const hay = `${it.candidate_name} ${it.candidate_ref} ${it.company_name} ${it.claim_ref} ${it.milestone_title} ${invNosStr} ${actorsStr}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [scopedUninvoiced, reportDateFrom, reportDateTo, reportBillingFilter, selectedCaseManager, selectedEmployer, searchQuery]);
+
+  const reportTotals = useMemo(() => {
+    return reportData.reduce((acc, it) => {
+      acc.totalCount += 1;
+      acc.totalAmt += Number(it.amount_bhd || 0);
+      if (it.invoiced_count > 0) {
+        acc.invoicedCount += 1;
+        acc.invoicedAmt += Number(it.amount_bhd || 0);
+      } else {
+        acc.uninvoicedCount += 1;
+        acc.uninvoicedAmt += Number(it.amount_bhd || 0);
+      }
+      return acc;
+    }, { totalCount: 0, totalAmt: 0, invoicedCount: 0, invoicedAmt: 0, uninvoicedCount: 0, uninvoicedAmt: 0 });
+  }, [reportData]);
+
+  const handleExportReportExcel = () => {
+    if (reportData.length === 0) {
+      window.AppStore.showNotification('No records found in Invoice Report to export', 'warning');
+      return;
+    }
+    const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const periodLabel = `${reportDateFrom || 'Start'} to ${reportDateTo || 'Latest'}`;
+    const headers = ['Due / Claim Date', 'Claim Ref', 'Candidate Name', 'Ref No', 'Employer', 'Milestone Gate', 'Case Manager', 'Current Status', 'Billing Status', 'Times Invoiced', 'Invoice No(s)', 'Invoiced By', `Amount (${currency})`];
+    const rowsHtml = reportData.map(it => {
+      const invNos = (it.invoiced_nos || []).join(', ');
+      const invActors = Array.from(new Set((it.invoiced_list || []).map(iv => iv.created_by).filter(Boolean))).join(', ');
+      return `
+        <tr>
+          <td>${esc(it.due_date)}</td>
+          <td>${esc(it.claim_ref)}</td>
+          <td>${esc(it.candidate_name)}</td>
+          <td>${esc(it.candidate_ref)}</td>
+          <td>${esc(it.company_name)}</td>
+          <td>${esc(it.milestone_title)}</td>
+          <td>${esc(it.case_manager_name || 'System')}</td>
+          <td>${esc(it.is_disputed ? 'Disputed' : (it.claim_status || 'Unsettled'))}</td>
+          <td>${it.invoiced_count > 0 ? 'Invoiced' : 'Uninvoiced'}</td>
+          <td>${it.invoiced_count}</td>
+          <td>${esc(invNos)}</td>
+          <td>${esc(invActors)}</td>
+          <td style="text-align:right;mso-number-format:'0.000';">${Number(it.amount_bhd || 0).toFixed(3)}</td>
+        </tr>
+      `;
+    }).join('') + `
+      <tr style="background:#f1f5f9;font-weight:bold;">
+        <td colspan="12" style="text-align:right;">TOTAL (${reportTotals.invoicedCount} Invoiced / ${reportTotals.uninvoicedCount} Uninvoiced):</td>
+        <td style="text-align:right;mso-number-format:'0.000';">${reportTotals.totalAmt.toFixed(3)}</td>
+      </tr>
+    `;
+    const html = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head><meta charset="utf-8" /></head>
+      <body>
+        <h3>Invoice Report (${esc(periodLabel)})</h3>
+        <table border="1" cellspacing="0" cellpadding="4">
+          <thead><tr style="background:#e2e8f0;font-weight:bold;">${headers.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </body>
+      </html>
+    `;
+    const blob = new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `Invoice_Report_${new Date().toISOString().split('T')[0]}.xls`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   const selectedItems = useMemo(() => {
     const idSet = new Set(selectedClaimIds.map(Number));
@@ -475,16 +595,44 @@ function InvoicesView({ state }) {
             Review monthly uninvoiced due claims by candidate, ref no, employer &amp; amount, check items, and generate invoices
           </p>
         </div>
-        <div className="header-actions" style={{ display: 'flex', gap: '0.5rem' }}>
-          {activeTab === 'uninvoiced' && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={selectedItems.length === 0}
-              onClick={handleOpenGenerate}
-            >
-              🧾 Generate Invoice ({selectedItems.length})
-            </button>
+        <div className="header-actions" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          {activeTab === 'report' ? (
+            <>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={handleExportReportExcel}
+              >
+                📥 Export Excel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setActiveTab('uninvoiced')}
+              >
+                🧾 Go to Generate Invoice
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setActiveTab('report')}
+              >
+                📊 Invoice Report
+              </button>
+              {activeTab === 'uninvoiced' && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={selectedItems.length === 0}
+                  onClick={handleOpenGenerate}
+                >
+                  🧾 Generate Invoice ({selectedItems.length})
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -557,6 +705,14 @@ function InvoicesView({ state }) {
         >
           📜 Invoice Log ({invoiceLogs.length})
         </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeTab === 'report' ? 'btn-primary' : 'btn-outline'}`}
+          style={{ borderRadius: 'var(--radius-full)', padding: '0.35rem 0.9rem', fontSize: '0.82rem', fontWeight: 700 }}
+          onClick={() => setActiveTab('report')}
+        >
+          📊 Invoice Report ({reportData.length})
+        </button>
       </div>
 
       {activeTab === 'uninvoiced' ? (
@@ -564,37 +720,6 @@ function InvoicesView({ state }) {
           {/* Filters */}
           <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>📅 Period:</span>
-                <input
-                  type="date"
-                  className="input-control"
-                  style={{ padding: '0.25rem 0.45rem', fontSize: '0.8rem', width: '132px' }}
-                  value={dueFrom}
-                  onChange={e => setDueFrom(e.target.value)}
-                  title="Due Date From"
-                />
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>to</span>
-                <input
-                  type="date"
-                  className="input-control"
-                  style={{ padding: '0.25rem 0.45rem', fontSize: '0.8rem', width: '132px' }}
-                  value={dueTo}
-                  onChange={e => setDueTo(e.target.value)}
-                  title="Due Date To"
-                />
-                {(dueFrom || dueTo) && (
-                  <button
-                    type="button"
-                    onClick={() => { setDueFrom(''); setDueTo(''); }}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', fontSize: '0.85rem' }}
-                    title="Clear Period"
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
-
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                 <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>🧾 Billing:</span>
                 <select
@@ -610,7 +735,7 @@ function InvoicesView({ state }) {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>⚖️ Status:</span>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>🏷️ Status:</span>
                 <select
                   className="select-control"
                   style={{ padding: '0.3rem 0.65rem', fontSize: '0.8rem', minWidth: '140px', width: 'auto' }}
@@ -618,8 +743,10 @@ function InvoicesView({ state }) {
                   onChange={e => setStatusFilter(e.target.value)}
                 >
                   <option value="all">All Statuses</option>
-                  <option value="undisputed">✓ Undisputed Only</option>
-                  <option value="disputed">⚠️ Disputed Only</option>
+                  <option value="unsettled">⏳ Unsettled</option>
+                  <option value="settled">✓ Settled</option>
+                  <option value="disputed">⚠️ Disputed</option>
+                  <option value="terminated">⛔ Terminated</option>
                 </select>
               </div>
 
@@ -696,7 +823,7 @@ function InvoicesView({ state }) {
                   <th style={{ padding: '0.65rem 0.75rem' }}>Ref No</th>
                   <th style={{ padding: '0.65rem 0.75rem' }}>Employer</th>
                   <th style={{ padding: '0.65rem 0.75rem' }}>Milestone / Claim Ref</th>
-                  <th style={{ padding: '0.65rem 0.75rem' }}>Dispute Status</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Current Status</th>
                   <th style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>Times Invoiced</th>
                   <th style={{ padding: '0.65rem 0.75rem', textAlign: 'right' }}>Amount ({currency})</th>
                 </tr>
@@ -739,26 +866,36 @@ function InvoicesView({ state }) {
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{it.claim_ref}</div>
                       </td>
                       <td style={{ padding: '0.6rem 0.75rem' }}>
-                        {it.is_disputed ? (
-                          <div>
-                            <span
-                              className="badge badge-danger"
-                              style={{ fontSize: '0.72rem', fontWeight: 700 }}
-                              title={it.dispute_reason || 'Disputed claim'}
-                            >
-                              ⚠️ Disputed {it.dispute_ref ? `(${it.dispute_ref})` : ''}
-                            </span>
-                            {it.dispute_reason && (
-                              <div style={{ fontSize: '0.7rem', color: 'var(--danger)', marginTop: '2px' }}>
-                                {it.dispute_reason}
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="badge badge-success" style={{ fontSize: '0.72rem', fontWeight: 700 }}>
-                            ✓ Not Disputed
-                          </span>
-                        )}
+                        {(() => {
+                          const st = String(it.claim_status || 'unsettled').toLowerCase();
+                          const isDisp = it.is_disputed || st === 'disputed';
+                          const badgeCls = st === 'settled' ? 'badge-success'
+                            : isDisp ? 'badge-danger'
+                            : st === 'terminated' ? 'badge-neutral'
+                            : st === 'submitted' ? 'badge-info'
+                            : 'badge-warning';
+                          const label = st === 'settled' ? '✓ Settled'
+                            : isDisp ? `⚠️ Disputed${it.dispute_ref ? ` (${it.dispute_ref})` : ''}`
+                            : st === 'terminated' ? '⛔ Terminated'
+                            : st === 'submitted' ? '📋 Submitted'
+                            : '⏳ Unsettled';
+                          return (
+                            <div>
+                              <span
+                                className={`badge ${badgeCls}`}
+                                style={{ fontSize: '0.72rem', fontWeight: 700 }}
+                                title={it.dispute_reason || label}
+                              >
+                                {label}
+                              </span>
+                              {isDisp && it.dispute_reason && (
+                                <div style={{ fontSize: '0.7rem', color: 'var(--danger)', marginTop: '2px' }}>
+                                  {it.dispute_reason}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td style={{ padding: '0.6rem 0.75rem', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
                         <button
@@ -912,7 +1049,7 @@ function InvoicesView({ state }) {
           </table>
           </div>
         </div>
-      ) : (
+      ) : activeTab === 'logs' ? (
         /* Invoice Activity Log Tab */
         <div>
           <div className="card" style={{ padding: '0.75rem', marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
@@ -1014,6 +1151,210 @@ function InvoicesView({ state }) {
                   <tr>
                     <td colSpan="5" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                       No invoice log entries found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        /* Invoice Report Tab (with Date / Month Filtering & Excel Export) */
+        <div>
+          <div className="card" style={{ padding: '0.85rem 1rem', marginBottom: '0.85rem', display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'flex-end' }}>
+              <div>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '0.76rem', marginBottom: '3px' }}>📅 Month &amp; Year</label>
+                <input
+                  type="month"
+                  className="input-control"
+                  style={{ padding: '0.3rem 0.55rem', fontSize: '0.8rem', width: '155px' }}
+                  value={reportMonth}
+                  onChange={e => handleReportMonthChange(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '0.76rem', marginBottom: '3px' }}>From Date</label>
+                <input
+                  type="date"
+                  className="input-control"
+                  style={{ padding: '0.3rem 0.55rem', fontSize: '0.8rem', width: '138px' }}
+                  value={reportDateFrom}
+                  onChange={e => { setReportMonth(''); setReportDateFrom(e.target.value); }}
+                />
+              </div>
+              <div>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '0.76rem', marginBottom: '3px' }}>To Date</label>
+                <input
+                  type="date"
+                  className="input-control"
+                  style={{ padding: '0.3rem 0.55rem', fontSize: '0.8rem', width: '138px' }}
+                  value={reportDateTo}
+                  onChange={e => { setReportMonth(''); setReportDateTo(e.target.value); }}
+                />
+              </div>
+              <div>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '0.76rem', marginBottom: '3px' }}>🧾 Billing</label>
+                <select
+                  className="select-control"
+                  style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem', minWidth: '150px', width: 'auto' }}
+                  value={reportBillingFilter}
+                  onChange={e => setReportBillingFilter(e.target.value)}
+                >
+                  <option value="all">All (Invoiced &amp; Uninvoiced)</option>
+                  <option value="invoiced">✓ Invoiced Only</option>
+                  <option value="uninvoiced">⏳ Uninvoiced Only</option>
+                </select>
+              </div>
+              <div>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '0.76rem', marginBottom: '3px' }}>👔 Case Manager</label>
+                <select
+                  className="select-control"
+                  style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem', minWidth: '155px', width: 'auto' }}
+                  value={selectedCaseManager}
+                  onChange={e => setSelectedCaseManager(e.target.value)}
+                >
+                  <option value="">All Case Managers</option>
+                  {(caseManagers || []).map(cm => (
+                    <option key={cm.id || cm.username} value={cm.case_manager_code || cm.full_name}>
+                      {cm.full_name} ({cm.case_manager_code || 'CM'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '0.76rem', marginBottom: '3px' }}>🏢 Employer</label>
+                <select
+                  className="select-control"
+                  style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem', minWidth: '165px', width: 'auto' }}
+                  value={selectedEmployer}
+                  onChange={e => setSelectedEmployer(e.target.value)}
+                >
+                  <option value="">All Employers</option>
+                  {employersList.map(emp => <option key={emp} value={emp}>{emp}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '0.76rem', marginBottom: '3px' }}>Search</label>
+                <input
+                  type="text"
+                  className="input-control"
+                  style={{ width: '215px', padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+                  placeholder="🔍 Candidate, Ref, Invoice No..."
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                />
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  setReportMonth(defaultRepMonth);
+                  setReportDateFrom(defaultRepStart);
+                  setReportDateTo(defaultRepEnd);
+                  setReportBillingFilter('all');
+                  setSelectedCaseManager('');
+                  setSelectedEmployer('');
+                  setSearchQuery('');
+                }}
+              >
+                ↺ Reset
+              </button>
+              <button type="button" className="btn btn-outline btn-sm" onClick={handleExportReportExcel}>
+                📥 Export Excel
+              </button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setActiveTab('uninvoiced')}>
+                🧾 Generate Invoice
+              </button>
+            </div>
+          </div>
+
+          <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '0.85rem', display: 'flex', flexWrap: 'wrap', gap: '1.25rem', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap', fontSize: '0.84rem' }}>
+              <span>Total Claims: <strong>{reportTotals.totalCount}</strong></span>
+              <span>Invoiced: <strong style={{ color: 'var(--success)', fontFamily: 'var(--font-mono)' }}>{reportTotals.invoicedCount} ({currency} {reportTotals.invoicedAmt.toFixed(3)})</strong></span>
+              <span>Uninvoiced: <strong style={{ color: 'var(--warning)', fontFamily: 'var(--font-mono)' }}>{reportTotals.uninvoicedCount} ({currency} {reportTotals.uninvoicedAmt.toFixed(3)})</strong></span>
+            </div>
+            <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--primary)', fontFamily: 'var(--font-mono)' }}>
+              Report Total: {currency} {reportTotals.totalAmt.toFixed(3)}
+            </div>
+          </div>
+
+          <div className="card" style={{ overflowX: 'auto' }}>
+            <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem' }}>
+              <thead>
+                <tr style={{ background: 'var(--bg-tertiary)', textAlign: 'left' }}>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Due / Claim Date</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Claim Ref</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Candidate &amp; Ref No</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Employer</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Milestone Gate</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Current Status</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Billing Status</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Invoice No(s)</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Invoiced By</th>
+                  <th style={{ padding: '0.65rem 0.75rem', textAlign: 'right' }}>Amount ({currency})</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reportData.length > 0 ? reportData.map(it => {
+                  const st = String(it.claim_status || 'unsettled').toLowerCase();
+                  const isDisp = it.is_disputed || st === 'disputed';
+                  const stBadge = st === 'settled' ? 'badge-success' : isDisp ? 'badge-danger' : st === 'terminated' ? 'badge-neutral' : 'badge-warning';
+                  const stLabel = st === 'settled' ? '✓ Settled' : isDisp ? '⚠️ Disputed' : st === 'terminated' ? '⛔ Terminated' : '⏳ Unsettled';
+                  const invActors = Array.from(new Set((it.invoiced_list || []).map(iv => iv.created_by).filter(Boolean))).join(', ');
+                  return (
+                    <tr key={it.claim_id} style={{ borderTop: '1px solid var(--border-light)' }}>
+                      <td style={{ padding: '0.6rem 0.75rem', whiteSpace: 'nowrap', fontWeight: 600 }}>
+                        {window.formatAppDate ? window.formatAppDate(it.due_date) : it.due_date}
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--primary)' }}>
+                        {it.claim_ref}
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem' }}>
+                        <div style={{ fontWeight: 700 }}>{it.candidate_name}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{it.candidate_ref}</div>
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem' }}>{it.company_name}</td>
+                      <td style={{ padding: '0.6rem 0.75rem' }}>
+                        <span className="badge badge-info" style={{ fontSize: '0.72rem' }}>{it.milestone_title}</span>
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem' }}>
+                        <span className={`badge ${stBadge}`} style={{ fontSize: '0.72rem', fontWeight: 700 }}>{stLabel}</span>
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem' }}>
+                        {it.invoiced_count > 0 ? (
+                          <button
+                            type="button"
+                            className="badge badge-success"
+                            style={{ fontSize: '0.72rem', fontWeight: 700, border: 'none', cursor: 'pointer' }}
+                            onClick={() => setClaimHistoryItem(it)}
+                          >
+                            ✓ Invoiced ({it.invoiced_count}x)
+                          </button>
+                        ) : (
+                          <span className="badge badge-warning" style={{ fontSize: '0.72rem', fontWeight: 700 }}>
+                            ⏳ Uninvoiced (0x)
+                          </span>
+                        )}
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--primary)', fontWeight: 700 }}>
+                        {(it.invoiced_nos || []).join(', ') || '—'}
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem', fontSize: '0.78rem', fontWeight: 600 }}>
+                        {invActors || '—'}
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
+                        {Number(it.amount_bhd || 0).toFixed(3)}
+                      </td>
+                    </tr>
+                  );
+                }) : (
+                  <tr>
+                    <td colSpan="10" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      No claims found for the selected period and filters.
                     </td>
                   </tr>
                 )}
