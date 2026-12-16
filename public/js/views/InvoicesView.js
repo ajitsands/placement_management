@@ -48,6 +48,47 @@ function InvoicesView({ state }) {
 
   // Print / View Invoice Modal state
   const [viewInvoice, setViewInvoice] = useState(null);
+  // Claim Invoice History Modal state
+  const [claimHistoryItem, setClaimHistoryItem] = useState(null);
+  // Invoice Activity Logs state
+  const [invoiceLogs, setInvoiceLogs] = useState([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logActionFilter, setLogActionFilter] = useState('all');
+  const [logSearch, setLogSearch] = useState('');
+
+  const fetchInvoiceLogs = async () => {
+    if (!window.api?.invoices?.logs) return;
+    setLogsLoading(true);
+    try {
+      const res = await window.api.invoices.logs();
+      setInvoiceLogs(Array.isArray(res?.logs) ? res.logs : []);
+    } catch (e) {
+      console.error('Failed to load invoice logs', e);
+    } finally {
+      setLogsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'logs') {
+      fetchInvoiceLogs();
+    }
+  }, [activeTab]);
+
+  const filteredLogs = useMemo(() => {
+    const q = logSearch.trim().toLowerCase();
+    return (invoiceLogs || []).filter(l => {
+      if (logActionFilter !== 'all' && String(l.action || '').toUpperCase() !== logActionFilter) return false;
+      if (!q) return true;
+      return (
+        String(l.entity_ref || '').toLowerCase().includes(q) ||
+        String(l.user_full_name || '').toLowerCase().includes(q) ||
+        String(l.username || '').toLowerCase().includes(q) ||
+        String(l.details || '').toLowerCase().includes(q) ||
+        String(l.action || '').toLowerCase().includes(q)
+      );
+    });
+  }, [invoiceLogs, logActionFilter, logSearch]);
 
   const candidateMap = useMemo(() => {
     const map = {};
@@ -70,9 +111,10 @@ function InvoicesView({ state }) {
         ...(inv.items || []).filter(it => it.claim_id).map(it => Number(it.claim_id))
       ]);
       ids.forEach(cid => {
-        if (!map[cid]) map[cid] = { count: 0, invoiceNos: [] };
+        if (!map[cid]) map[cid] = { count: 0, invoiceNos: [], invoices: [] };
         map[cid].count += 1;
         if (inv.invoice_no) map[cid].invoiceNos.push(inv.invoice_no);
+        map[cid].invoices.push(inv);
       });
     });
     return map;
@@ -90,7 +132,7 @@ function InvoicesView({ state }) {
         const st = String(cl.status || '').toLowerCase();
         const isDisputed = st === 'disputed' || st === 'terminated' || Boolean(linkedDisp);
         const dueDate = ms.due_date || cl.claim_date || (cl.created_at ? String(cl.created_at).slice(0, 10) : '');
-        const invMeta = claimInvoiceCountMap[Number(cl.id)] || { count: 0, invoiceNos: [] };
+        const invMeta = claimInvoiceCountMap[Number(cl.id)] || { count: 0, invoiceNos: [], invoices: [] };
         return {
           claim_id: Number(cl.id),
           claim_ref: cl.claim_ref || `CLM-${cl.id}`,
@@ -109,6 +151,7 @@ function InvoicesView({ state }) {
           dispute_reason: linkedDisp?.dispute_reason || '',
           invoiced_count: invMeta.count,
           invoiced_nos: invMeta.invoiceNos,
+          invoiced_list: invMeta.invoices || [],
           case_manager_id: cl.case_manager_id || cand.case_manager_id || null,
           case_manager_name: cl.case_manager_name || cand.case_manager_name || '',
           assigned_case_managers: Array.isArray(cand.assigned_case_managers) ? cand.assigned_case_managers : []
@@ -469,6 +512,14 @@ function InvoicesView({ state }) {
         >
           🧾 Generated Invoices ({scopedInvoices.length})
         </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeTab === 'logs' ? 'btn-primary' : 'btn-outline'}`}
+          style={{ borderRadius: 'var(--radius-full)', padding: '0.35rem 0.9rem', fontSize: '0.82rem', fontWeight: 700 }}
+          onClick={() => setActiveTab('logs')}
+        >
+          📜 Invoice Log ({invoiceLogs.length})
+        </button>
       </div>
 
       {activeTab === 'uninvoiced' ? (
@@ -672,14 +723,24 @@ function InvoicesView({ state }) {
                           </span>
                         )}
                       </td>
-                      <td style={{ padding: '0.6rem 0.75rem', textAlign: 'center' }}>
-                        <span
+                      <td style={{ padding: '0.6rem 0.75rem', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
+                        <button
+                          type="button"
                           className={`badge ${it.invoiced_count > 0 ? 'badge-info' : 'badge-neutral'}`}
-                          style={{ fontSize: '0.72rem', fontWeight: 800, fontFamily: 'var(--font-mono)' }}
-                          title={it.invoiced_nos?.length ? `Invoices: ${it.invoiced_nos.join(', ')}` : 'Not invoiced yet'}
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 800,
+                            fontFamily: 'var(--font-mono)',
+                            border: 'none',
+                            cursor: it.invoiced_count > 0 ? 'pointer' : 'default'
+                          }}
+                          title={it.invoiced_nos?.length ? `Click to view who invoiced: ${it.invoiced_nos.join(', ')}` : 'Not invoiced yet'}
+                          onClick={() => {
+                            if (it.invoiced_count > 0) setClaimHistoryItem(it);
+                          }}
                         >
-                          {it.invoiced_count}x
-                        </span>
+                          {it.invoiced_count}x {it.invoiced_count > 0 ? '▾' : ''}
+                        </button>
                       </td>
                       <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 800, fontFamily: 'var(--font-mono)', color: 'var(--success)' }}>
                         {Number(it.amount_bhd || 0).toFixed(3)}
@@ -697,7 +758,7 @@ function InvoicesView({ state }) {
             </table>
           </div>
         </div>
-      ) : (
+      ) : activeTab === 'invoices' ? (
         /* Generated Invoices List */
         <div>
           <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -736,6 +797,7 @@ function InvoicesView({ state }) {
                 <th style={{ padding: '0.65rem 0.75rem' }}>Candidate(s) &amp; Ref No</th>
                 <th style={{ padding: '0.65rem 0.75rem', textAlign: 'right' }}>Amount ({currency})</th>
                 <th style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>Times Generated</th>
+                <th style={{ padding: '0.65rem 0.75rem' }}>Generated By</th>
                 <th style={{ padding: '0.65rem 0.75rem' }}>Status</th>
                 <th style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>Actions</th>
               </tr>
@@ -771,6 +833,14 @@ function InvoicesView({ state }) {
                     </span>
                   </td>
                   <td style={{ padding: '0.65rem 0.75rem' }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.8rem' }}>{inv.created_by || 'System'}</div>
+                    {inv.created_at && (
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                        {inv.created_at}
+                      </div>
+                    )}
+                  </td>
+                  <td style={{ padding: '0.65rem 0.75rem' }}>
                     <span className={`badge ${inv.status === 'paid' ? 'badge-success' : 'badge-warning'}`} style={{ fontSize: '0.72rem', textTransform: 'uppercase' }}>
                       {inv.status || 'issued'}
                     </span>
@@ -796,13 +866,117 @@ function InvoicesView({ state }) {
                 </tr>
               )) : (
                 <tr>
-                  <td colSpan="7" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <td colSpan="9" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                     No invoices generated yet. Select uninvoiced items in the Monthly Uninvoiced tab to generate an invoice.
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
+          </div>
+        </div>
+      ) : (
+        /* Invoice Activity Log Tab */
+        <div>
+          <div className="card" style={{ padding: '0.75rem', marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <select
+                className="select-control"
+                style={{ padding: '0.3rem 0.65rem', fontSize: '0.8rem', minWidth: '175px', width: 'auto' }}
+                value={logActionFilter}
+                onChange={e => setLogActionFilter(e.target.value)}
+              >
+                <option value="all">All Invoice Actions</option>
+                <option value="INVOICE_GENERATED">Generated</option>
+                <option value="INVOICE_PRINTED">Printed / Re-generated</option>
+                <option value="INVOICE_PAID">Marked Paid</option>
+                <option value="INVOICE_UPDATED">Updated</option>
+                <option value="INVOICE_DELETED">Deleted</option>
+              </select>
+              <input
+                type="text"
+                className="input-control"
+                style={{ width: '290px', padding: '0.3rem 0.65rem', fontSize: '0.8rem' }}
+                placeholder="🔍 Search Invoice No, User, Candidate, Claim..."
+                value={logSearch}
+                onChange={e => setLogSearch(e.target.value)}
+              />
+            </div>
+            <button type="button" className="btn btn-outline btn-sm" onClick={fetchInvoiceLogs} disabled={logsLoading}>
+              {logsLoading ? 'Refreshing...' : '🔄 Refresh Log'}
+            </button>
+          </div>
+          <div className="card" style={{ overflowX: 'auto' }}>
+            <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem' }}>
+              <thead>
+                <tr style={{ background: 'var(--bg-tertiary)', textAlign: 'left' }}>
+                  <th style={{ padding: '0.65rem 0.75rem', whiteSpace: 'nowrap' }}>Date &amp; Time</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Action</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Invoice No</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Performed By</th>
+                  <th style={{ padding: '0.65rem 0.75rem' }}>Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                {logsLoading ? (
+                  <tr>
+                    <td colSpan="5" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      Loading invoice activity log...
+                    </td>
+                  </tr>
+                ) : filteredLogs.length > 0 ? filteredLogs.map(log => {
+                  const act = String(log.action || '').toUpperCase();
+                  const badgeClass = act === 'INVOICE_GENERATED' ? 'badge-primary'
+                    : act === 'INVOICE_PRINTED' ? 'badge-info'
+                    : act === 'INVOICE_PAID' ? 'badge-success'
+                    : act === 'INVOICE_DELETED' ? 'badge-danger'
+                    : 'badge-neutral';
+                  const matchedInv = (invoices || []).find(iv => String(iv.invoice_no) === String(log.entity_ref) || Number(iv.id) === Number(log.entity_id));
+                  return (
+                    <tr key={log.id} style={{ borderTop: '1px solid var(--border-light)' }}>
+                      <td style={{ padding: '0.6rem 0.75rem', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                        {log.created_at}
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem' }}>
+                        <span className={`badge ${badgeClass}`} style={{ fontSize: '0.7rem', fontWeight: 700 }}>
+                          {act.replace('INVOICE_', '')}
+                        </span>
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem', fontFamily: 'var(--font-mono)', fontWeight: 800 }}>
+                        {matchedInv ? (
+                          <button
+                            type="button"
+                            className="btn-link"
+                            style={{ background: 'none', border: 'none', padding: 0, color: 'var(--primary)', fontWeight: 800, cursor: 'pointer', fontFamily: 'var(--font-mono)' }}
+                            onClick={() => setViewInvoice(matchedInv)}
+                            title="View Invoice Details"
+                          >
+                            {log.entity_ref}
+                          </button>
+                        ) : (
+                          <span>{log.entity_ref || '—'}</span>
+                        )}
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem' }}>
+                        <div style={{ fontWeight: 700 }}>{log.user_full_name || log.username || 'System'}</div>
+                        {log.role && (
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{log.role}</div>
+                        )}
+                      </td>
+                      <td style={{ padding: '0.6rem 0.75rem', lineHeight: 1.45 }}>
+                        {log.details}
+                      </td>
+                    </tr>
+                  );
+                }) : (
+                  <tr>
+                    <td colSpan="5" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      No invoice log entries found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
@@ -885,7 +1059,7 @@ function InvoicesView({ state }) {
               <div>
                 <h2 className="modal-title">🧾 Invoice {viewInvoice.invoice_no}</h2>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  Employer: <strong>{viewInvoice.company_name}</strong> &bull; Date: {viewInvoice.invoice_date} &bull; Due: {viewInvoice.due_date || viewInvoice.invoice_date}
+                  Employer: <strong>{viewInvoice.company_name}</strong> &bull; Date: {viewInvoice.invoice_date} &bull; Due: {viewInvoice.due_date || viewInvoice.invoice_date} &bull; Generated By: <strong>{viewInvoice.created_by || 'System'}</strong>
                 </div>
               </div>
               <button className="modal-close-btn" onClick={() => setViewInvoice(null)}>✕</button>
@@ -920,6 +1094,88 @@ function InvoicesView({ state }) {
             <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
               <button type="button" className="btn btn-outline" onClick={() => handlePrintInvoice(viewInvoice)}>🖨️ Print</button>
               <button type="button" className="btn btn-primary" onClick={() => setViewInvoice(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Claim Invoice History Modal */}
+      {claimHistoryItem && (
+        <div className="modal-overlay">
+          <div className="modal-content" style={{ maxWidth: '720px', width: '95vw', maxHeight: '85vh', overflowY: 'auto' }}>
+            <div className="modal-header">
+              <div>
+                <h2 className="modal-title">📜 Invoice History — {claimHistoryItem.claim_ref}</h2>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  Candidate: <strong>{claimHistoryItem.candidate_name}</strong> ({claimHistoryItem.candidate_ref}) &bull; Employer: <strong>{claimHistoryItem.company_name}</strong>
+                </div>
+              </div>
+              <button className="modal-close-btn" onClick={() => setClaimHistoryItem(null)}>✕</button>
+            </div>
+            <div className="modal-body">
+              <table className="data-table" style={{ width: '100%', fontSize: '0.82rem', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ background: 'var(--bg-tertiary)', textAlign: 'left' }}>
+                    <th style={{ padding: '0.5rem' }}>Invoice No</th>
+                    <th style={{ padding: '0.5rem' }}>Invoice Date</th>
+                    <th style={{ padding: '0.5rem' }}>Generated By</th>
+                    <th style={{ padding: '0.5rem', textAlign: 'center' }}>Prints</th>
+                    <th style={{ padding: '0.5rem' }}>Status</th>
+                    <th style={{ padding: '0.5rem', textAlign: 'right' }}>Total ({currency})</th>
+                    <th style={{ padding: '0.5rem', textAlign: 'center' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(claimHistoryItem.invoiced_list || []).map(inv => (
+                    <tr key={inv.id} style={{ borderTop: '1px solid var(--border-light)' }}>
+                      <td style={{ padding: '0.5rem', fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--primary)' }}>
+                        {inv.invoice_no}
+                      </td>
+                      <td style={{ padding: '0.5rem' }}>{inv.invoice_date}</td>
+                      <td style={{ padding: '0.5rem' }}>
+                        <div style={{ fontWeight: 700 }}>{inv.created_by || 'System'}</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{inv.created_at}</div>
+                      </td>
+                      <td style={{ padding: '0.5rem', textAlign: 'center' }}>
+                        <span className="badge badge-info">{inv.generation_count || 1}x</span>
+                      </td>
+                      <td style={{ padding: '0.5rem' }}>
+                        <span className={`badge ${inv.status === 'paid' ? 'badge-success' : 'badge-warning'}`} style={{ textTransform: 'uppercase', fontSize: '0.7rem' }}>
+                          {inv.status || 'issued'}
+                        </span>
+                      </td>
+                      <td style={{ padding: '0.5rem', textAlign: 'right', fontWeight: 700 }}>
+                        {Number(inv.total_amount_bhd || 0).toFixed(3)}
+                      </td>
+                      <td style={{ padding: '0.5rem', textAlign: 'center' }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => {
+                            setClaimHistoryItem(null);
+                            setViewInvoice(inv);
+                          }}
+                        >
+                          👁️ View
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="modal-footer" style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => {
+                  setLogSearch(claimHistoryItem.claim_ref || claimHistoryItem.candidate_ref || '');
+                  setClaimHistoryItem(null);
+                  setActiveTab('logs');
+                }}
+              >
+                📜 View Full Audit Log
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => setClaimHistoryItem(null)}>Close</button>
             </div>
           </div>
         </div>

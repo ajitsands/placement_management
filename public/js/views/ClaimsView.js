@@ -416,9 +416,10 @@ function ClaimsView({ state }) {
         ...(inv.items || []).filter(it => it.claim_id).map(it => Number(it.claim_id))
       ]);
       ids.forEach(cid => {
-        if (!map[cid]) map[cid] = { count: 0, invoiceNos: [] };
+        if (!map[cid]) map[cid] = { count: 0, invoiceNos: [], invoiceActors: [] };
         map[cid].count += 1;
         if (inv.invoice_no) map[cid].invoiceNos.push(inv.invoice_no);
+        if (inv.created_by) map[cid].invoiceActors.push(`${inv.invoice_no || 'INV'} by ${inv.created_by}`);
       });
     });
     return map;
@@ -669,7 +670,7 @@ function ClaimsView({ state }) {
       const cand = candidateMap.get(String(c.candidate_id));
       const candRef = (c.candidate_ref && c.candidate_ref !== 'N/A') ? c.candidate_ref : (cand?.ref_no || (c.candidate_id ? `CR-${c.candidate_id}` : 'N/A'));
       const empCr = (c.employer_cr && c.employer_cr !== 'N/A') ? c.employer_cr : (cand?.employer_cr || '');
-      const invMeta = claimInvoiceCountMap[Number(c.id)] || { count: 0, invoiceNos: [] };
+      const invMeta = claimInvoiceCountMap[Number(c.id)] || { count: 0, invoiceNos: [], invoiceActors: [] };
       return {
         ...c,
         candidate_ref: candRef,
@@ -678,7 +679,8 @@ function ClaimsView({ state }) {
         company_name: c.company_name || cand?.company_name || 'N/A',
         employer_cr: empCr,
         invoiced_count: invMeta.count,
-        invoiced_nos: invMeta.invoiceNos
+        invoiced_nos: invMeta.invoiceNos,
+        invoiced_actors: invMeta.invoiceActors || []
       };
     });
   }, [scopedClaims, disputes, statusFilter, selectedCandidate, selectedEmployer, selectedMilestone, claimDateFrom, claimDateTo, candidateMap, claimInvoiceCountMap]);
@@ -915,21 +917,22 @@ function ClaimsView({ state }) {
       render: (val, row) => {
         const count = Number(val || 0);
         const nos = Array.isArray(row.invoiced_nos) ? row.invoiced_nos : [];
+        const actors = Array.isArray(row.invoiced_actors) ? row.invoiced_actors : [];
         return (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
             <span
               className={`badge ${count > 0 ? 'badge-info' : 'badge-neutral'}`}
               style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, fontSize: '0.74rem' }}
-              title={nos.length ? `Invoices: ${nos.join(', ')}` : 'Not invoiced yet'}
+              title={actors.length ? actors.join(' | ') : (nos.length ? `Invoices: ${nos.join(', ')}` : 'Not invoiced yet')}
             >
               {count}x
             </span>
             {nos.length > 0 && (
               <span
-                style={{ fontSize: '0.66rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', maxWidth: '110px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                title={nos.join(', ')}
+                style={{ fontSize: '0.66rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', maxWidth: '125px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                title={actors.length ? actors.join(' | ') : nos.join(', ')}
               >
-                {nos.join(', ')}
+                {actors[0] || nos.join(', ')}
               </span>
             )}
           </div>

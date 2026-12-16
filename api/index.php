@@ -241,6 +241,7 @@ $router->delete('/document-categories/{id}', [DocumentCategoryController::class,
 
 // ==================== INVOICES MICRO ROUTES ====================
 $router->get('/invoices', [InvoiceController::class, 'index']);
+$router->get('/invoices/logs', [InvoiceController::class, 'logs']);
 $router->get('/invoices/next-code', [InvoiceController::class, 'nextCode']);
 $router->post('/invoices', [InvoiceController::class, 'create']);
 $router->put('/invoices/{id}', [InvoiceController::class, 'update']);

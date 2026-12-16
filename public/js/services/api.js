@@ -188,6 +188,7 @@ class ApiService {
       return this.request(`/invoices${qs ? '?' + qs : ''}`);
     },
     getNextCode: () => this.request('/invoices/next-code'),
+    logs: () => this.request('/invoices/logs'),
     create: (data) => this.request('/invoices', { method: 'POST', body: data }),
     update: (id, data) => this.request(`/invoices/${id}`, { method: 'PUT', body: data }),
     delete: (id) => this.request(`/invoices/${id}`, { method: 'DELETE' })
