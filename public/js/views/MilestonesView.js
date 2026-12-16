@@ -355,11 +355,11 @@ function MilestonesView({ state }) {
     return (saved === 'mine' || saved === 'global') ? saved : 'mine';
   });
 
-  // 1. Status Filter (Default: 'unclaimed')
+  // 1. Status Filter (Default: 'due')
   const [statusFilter, setStatusFilter] = useState(() => {
     const saved = sessionStorage.getItem('sands_claims_ms_status');
-    const valid = ['unclaimed', 'due', 'claimed', 'disputed', ''];
-    return (saved !== null && valid.includes(saved)) ? saved : 'unclaimed';
+    const valid = ['due', 'claimed', 'unclaimed', 'disputed', ''];
+    return (saved !== null && valid.includes(saved)) ? saved : 'due';
   });
 
   // 2. Candidate Filter
@@ -388,7 +388,7 @@ function MilestonesView({ state }) {
   // Reset all milestone filters to default on user switch or login
   useEffect(() => {
     setScopeFilter('mine');
-    setStatusFilter('unclaimed');
+    setStatusFilter('due');
     setSelectedCandidate('');
     setSelectedEmployer('');
     setSelectedMilestone('');
@@ -591,13 +591,13 @@ function MilestonesView({ state }) {
   };
 
   const handleClearAllFilters = () => {
-    setStatusFilter('unclaimed');
+    setStatusFilter('due');
     setSelectedCandidate('');
     setSelectedEmployer('');
     setSelectedMilestone('');
     setJoinDateFrom('');
     setJoinDateTo('');
-    sessionStorage.setItem('sands_claims_ms_status', 'unclaimed');
+    sessionStorage.setItem('sands_claims_ms_status', 'due');
     sessionStorage.removeItem('sands_claims_ms_candidate');
     sessionStorage.removeItem('sands_claims_ms_employer');
     sessionStorage.removeItem('sands_claims_ms_type');
@@ -606,7 +606,7 @@ function MilestonesView({ state }) {
   };
 
   const hasActiveFilters = Boolean(
-    statusFilter !== 'unclaimed' ||
+    statusFilter !== 'due' ||
     selectedCandidate ||
     selectedEmployer ||
     selectedMilestone ||
@@ -1662,9 +1662,9 @@ function MilestonesView({ state }) {
               Status:
             </span>
             {[
-              { id: 'unclaimed', label: 'Unclaimed', count: statusCounts.unclaimed },
               { id: 'due', label: 'Due', count: statusCounts.due },
               { id: 'claimed', label: 'Claimed', count: statusCounts.claimed },
+              { id: 'unclaimed', label: 'Unclaimed', count: statusCounts.unclaimed },
               { id: 'disputed', label: 'Disputed', count: statusCounts.disputed },
               { id: '', label: 'All Status', count: statusCounts.all }
             ].map(tab => {
