@@ -294,7 +294,7 @@ function SearchableSelect({
 }
 
 function ClaimsView({ state }) {
-  const { claims = [], candidates = [], disputes = [], currentUser = {}, settings = {} } = state || {};
+  const { claims = [], candidates = [], disputes = [], invoices = [], currentUser = {}, settings = {} } = state || {};
   const isAdminOrSuper = currentUser?.role === 'superadmin' || currentUser?.role === 'admin';
   const currency = settings.currency || 'BHD';
 
@@ -405,6 +405,24 @@ function ClaimsView({ state }) {
     sessionStorage.removeItem('sands_claims_filter_date_to');
     sessionStorage.setItem('sands_claims_filter_status', 'unsettled');
   };
+
+  // Map each claim_id -> number of non-cancelled invoices generated & invoice numbers
+  const claimInvoiceCountMap = useMemo(() => {
+    const map = {};
+    (invoices || []).forEach(inv => {
+      if (String(inv.status || '').toLowerCase() === 'cancelled') return;
+      const ids = new Set([
+        ...(inv.claim_ids || []).map(Number),
+        ...(inv.items || []).filter(it => it.claim_id).map(it => Number(it.claim_id))
+      ]);
+      ids.forEach(cid => {
+        if (!map[cid]) map[cid] = { count: 0, invoiceNos: [] };
+        map[cid].count += 1;
+        if (inv.invoice_no) map[cid].invoiceNos.push(inv.invoice_no);
+      });
+    });
+    return map;
+  }, [invoices]);
 
   // Candidate lookup map for rapid reference resolution
   const candidateMap = useMemo(() => {
@@ -651,16 +669,19 @@ function ClaimsView({ state }) {
       const cand = candidateMap.get(String(c.candidate_id));
       const candRef = (c.candidate_ref && c.candidate_ref !== 'N/A') ? c.candidate_ref : (cand?.ref_no || (c.candidate_id ? `CR-${c.candidate_id}` : 'N/A'));
       const empCr = (c.employer_cr && c.employer_cr !== 'N/A') ? c.employer_cr : (cand?.employer_cr || '');
+      const invMeta = claimInvoiceCountMap[Number(c.id)] || { count: 0, invoiceNos: [] };
       return {
         ...c,
         candidate_ref: candRef,
         candidate_name: c.candidate_name || cand?.full_name || 'N/A',
         candidate_cpr: c.candidate_cpr || cand?.cpr_no || 'N/A',
         company_name: c.company_name || cand?.company_name || 'N/A',
-        employer_cr: empCr
+        employer_cr: empCr,
+        invoiced_count: invMeta.count,
+        invoiced_nos: invMeta.invoiceNos
       };
     });
-  }, [scopedClaims, disputes, statusFilter, selectedCandidate, selectedEmployer, selectedMilestone, claimDateFrom, claimDateTo, candidateMap]);
+  }, [scopedClaims, disputes, statusFilter, selectedCandidate, selectedEmployer, selectedMilestone, claimDateFrom, claimDateTo, candidateMap, claimInvoiceCountMap]);
 
   // Financial summary for filtered claims
   const filteredMetrics = useMemo(() => {
@@ -884,6 +905,34 @@ function ClaimsView({ state }) {
             {val || 'Unassigned'}
             {isMyRow && <span style={{ opacity: 0.85, fontSize: '0.68rem' }}>(You)</span>}
           </span>
+        );
+      }
+    },
+    {
+      key: 'invoiced_count',
+      label: 'Times Invoiced',
+      sortable: true,
+      render: (val, row) => {
+        const count = Number(val || 0);
+        const nos = Array.isArray(row.invoiced_nos) ? row.invoiced_nos : [];
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+            <span
+              className={`badge ${count > 0 ? 'badge-info' : 'badge-neutral'}`}
+              style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, fontSize: '0.74rem' }}
+              title={nos.length ? `Invoices: ${nos.join(', ')}` : 'Not invoiced yet'}
+            >
+              {count}x
+            </span>
+            {nos.length > 0 && (
+              <span
+                style={{ fontSize: '0.66rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', maxWidth: '110px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                title={nos.join(', ')}
+              >
+                {nos.join(', ')}
+              </span>
+            )}
+          </div>
         );
       }
     },
