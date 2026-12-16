@@ -190,10 +190,34 @@ function InvoicesView({ state }) {
     return false;
   };
 
+  const claimItemMap = useMemo(() => {
+    const map = {};
+    (uninvoicedItems || []).forEach(it => {
+      map[Number(it.claim_id)] = it;
+    });
+    return map;
+  }, [uninvoicedItems]);
+
   const isMineInvoice = (inv) => {
+    const ids = new Set([
+      ...(inv.claim_ids || []).map(Number),
+      ...(inv.items || []).filter(it => it.claim_id).map(it => Number(it.claim_id))
+    ]);
+    for (const cid of ids) {
+      const resolved = claimItemMap[cid];
+      if (resolved && isMineItem(resolved)) return true;
+    }
     const items = Array.isArray(inv.items) ? inv.items : [];
-    if (items.some(it => isMineItem(it))) return true;
-    return isMineItem({ case_manager_name: inv.created_by });
+    return items.some(it => {
+      if (isMineItem(it)) return true;
+      const cand = candidateMap[Number(it.candidate_id)];
+      if (cand && isMineItem({
+        case_manager_id: cand.case_manager_id,
+        case_manager_name: cand.case_manager_name,
+        assigned_case_managers: cand.assigned_case_managers
+      })) return true;
+      return false;
+    });
   };
 
   const matchesCaseManagerFilter = (it, targetCm) => {
@@ -220,13 +244,26 @@ function InvoicesView({ state }) {
       return (invoices || []).filter(isMineInvoice);
     }
     return invoices || [];
-  }, [invoices, isAdminOrSuper, scopeFilter, currentUser]);
+  }, [invoices, isAdminOrSuper, scopeFilter, currentUser, claimItemMap, candidateMap]);
 
   const filteredInvoices = useMemo(() => {
     return scopedInvoices.filter(inv => {
       if (selectedCaseManager) {
+        const ids = new Set([
+          ...(inv.claim_ids || []).map(Number),
+          ...(inv.items || []).filter(it => it.claim_id).map(it => Number(it.claim_id))
+        ]);
+        const matchedByClaim = Array.from(ids).some(cid => {
+          const resolved = claimItemMap[cid];
+          return resolved && matchesCaseManagerFilter(resolved, selectedCaseManager);
+        });
         const items = Array.isArray(inv.items) ? inv.items : [];
-        if (!items.some(it => matchesCaseManagerFilter(it, selectedCaseManager))) return false;
+        const matchedByItem = items.some(it => {
+          if (matchesCaseManagerFilter(it, selectedCaseManager)) return true;
+          const cand = candidateMap[Number(it.candidate_id)];
+          return cand ? matchesCaseManagerFilter(cand, selectedCaseManager) : false;
+        });
+        if (!matchedByClaim && !matchedByItem) return false;
       }
       if (selectedEmployer && inv.company_name !== selectedEmployer) return false;
       if (searchQuery.trim()) {
@@ -476,7 +513,7 @@ function InvoicesView({ state }) {
                 style={{ borderRadius: '999px', fontSize: '0.78rem', fontWeight: 700, padding: '0.28rem 0.8rem' }}
                 onClick={() => handleScopeChange('mine')}
               >
-                👤 My View ({uninvoicedItems.filter(isMineItem).length})
+                👤 My View ({activeTab === 'invoices' ? (invoices || []).filter(isMineInvoice).length : uninvoicedItems.filter(isMineItem).length})
               </button>
               <button
                 type="button"
@@ -484,7 +521,7 @@ function InvoicesView({ state }) {
                 style={{ borderRadius: '999px', fontSize: '0.78rem', fontWeight: 700, padding: '0.28rem 0.8rem' }}
                 onClick={() => handleScopeChange('global')}
               >
-                🌐 Global View ({uninvoicedItems.length})
+                🌐 Global View ({activeTab === 'invoices' ? (invoices || []).length : uninvoicedItems.length})
               </button>
             </div>
           </div>
