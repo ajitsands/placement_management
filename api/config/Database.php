@@ -897,7 +897,6 @@ class Database {
 
     private static function saveInvoicesToMySQL(PDO $pdo, array $invoices): void {
         try {
-            self::ensureInvoicesTable($pdo);
             if (empty($invoices)) {
                 $pdo->exec("DELETE FROM invoices");
                 return;
@@ -923,8 +922,8 @@ class Database {
                 $stmt->execute([
                     ':id'               => (int)$inv['id'],
                     ':invoice_no'       => $inv['invoice_no'] ?? ('INV-' . $inv['id']),
-                    ':invoice_date'     => $inv['invoice_date'] ?? date('Y-m-d'),
-                    ':due_date'         => $inv['due_date'] ?? null,
+                    ':invoice_date'     => !empty($inv['invoice_date']) ? $inv['invoice_date'] : date('Y-m-d'),
+                    ':due_date'         => !empty($inv['due_date']) ? $inv['due_date'] : null,
                     ':company_name'     => $inv['company_name'] ?? null,
                     ':total_amount_bhd' => (float)($inv['total_amount_bhd'] ?? 0),
                     ':status'           => $inv['status'] ?? 'issued',
@@ -1193,7 +1192,6 @@ class Database {
 
     private static function saveAuditLogsToMySQL(PDO $pdo, array $logs): void {
         try {
-            self::ensureAuditLogsTable($pdo);
             $stmt = $pdo->prepare("INSERT INTO audit_logs (id, user_id, username, user_full_name, role, action, entity_type, entity_id, entity_ref, details, ip_address, created_at)
                 VALUES (:id, :user_id, :username, :user_full_name, :role, :action, :entity_type, :entity_id, :entity_ref, :details, :ip_address, :created_at)
                 ON DUPLICATE KEY UPDATE
@@ -1570,9 +1568,13 @@ class Database {
                 self::saveInvoicesToMySQL($pdo, $data['invoices']);
             }
 
-            $pdo->commit();
+            if ($pdo->inTransaction()) {
+                $pdo->commit();
+            }
         } catch (Exception $e) {
-            $pdo->rollBack();
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             throw $e;
         }
     }
