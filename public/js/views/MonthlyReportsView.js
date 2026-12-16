@@ -6,7 +6,7 @@
 
 function MonthlyReportsView({ state }) {
   const { useState, useEffect, useMemo } = React;
-  const { settings = {}, candidates = [], payments = [], caseManagers = [], users = [] } = state;
+  const { settings = {}, candidates = [], claims = [], milestones = [], disputes = [], invoices = [], payments = [], caseManagers = [], users = [] } = state;
   const currency = settings.currency || 'BHD';
   const SearchableSelect = window.SearchableSelect;
 
@@ -32,6 +32,9 @@ function MonthlyReportsView({ state }) {
   const [selectedCaseManager, setSelectedCaseManager] = useState('all');
   const [selectedClaimStatus, setSelectedClaimStatus] = useState('all');
 
+  // Report 3 Filter: Billing Status ('all' | 'invoiced' | 'uninvoiced')
+  const [selectedBillingStatus, setSelectedBillingStatus] = useState('all');
+
   const [loading, setLoading] = useState(false);
   const [outstandingClaimsRaw, setOutstandingClaimsRaw] = useState([]);
   const [monthlyClaimsRaw, setMonthlyClaimsRaw] = useState([]);
@@ -55,6 +58,7 @@ function MonthlyReportsView({ state }) {
     setSelectedCandidate('');
     setSelectedCaseManager('all');
     setSelectedClaimStatus('all');
+    setSelectedBillingStatus('all');
   };
 
   // Candidate lookup & SearchableSelect options (Report 1)
@@ -431,6 +435,182 @@ function MonthlyReportsView({ state }) {
     }
   ];
 
+  // Report 3: Invoiced & Uninvoiced Claims by Period
+  const milestoneMap = useMemo(() => {
+    const map = {};
+    (milestones || []).forEach(m => { map[Number(m.id)] = m; });
+    return map;
+  }, [milestones]);
+
+  const claimInvoiceMap = useMemo(() => {
+    const map = {};
+    (invoices || []).forEach(inv => {
+      if (String(inv.status || '').toLowerCase() === 'cancelled') return;
+      const ids = new Set([
+        ...(inv.claim_ids || []).map(Number),
+        ...(inv.items || []).filter(it => it.claim_id).map(it => Number(it.claim_id))
+      ]);
+      ids.forEach(cid => {
+        if (!map[cid]) map[cid] = [];
+        map[cid].push(inv);
+      });
+    });
+    return map;
+  }, [invoices]);
+
+  const invoicedReportData = useMemo(() => {
+    return (claims || [])
+      .map(cl => {
+        const cand = candidateLookup.get(String(cl.candidate_id)) || {};
+        const ms = milestoneMap[Number(cl.milestone_id)] || {};
+        const linkedDisp = window.getDisputeForRow
+          ? window.getDisputeForRow(disputes, { claim_id: cl.id, milestone_id: cl.milestone_id })
+          : null;
+        const rawDate = ms.due_date || cl.claim_date || cl.submission_date || cl.created_at || '';
+        const periodDate = String(rawDate).split('T')[0].split(' ')[0];
+        const invList = claimInvoiceMap[Number(cl.id)] || [];
+        const invCount = invList.length;
+        const invNos = invList.map(iv => iv.invoice_no).filter(Boolean);
+        const invDates = invList.map(iv => iv.invoice_date).filter(Boolean);
+        const invActors = Array.from(new Set(invList.map(iv => iv.created_by).filter(Boolean)));
+        return {
+          id: cl.id,
+          claim_ref: cl.claim_ref || `CLM-${cl.id}`,
+          candidate_id: cl.candidate_id,
+          candidate_ref: cl.candidate_ref || cand.ref_no || `CR-${cl.candidate_id}`,
+          candidate_name: cl.candidate_name || cand.full_name || 'Candidate',
+          company_name: cl.company_name || cand.company_name || 'Employer',
+          milestone_title: cl.milestone_title || ms.milestone_title || cl.claim_type || 'Milestone Claim',
+          claim_type: cl.claim_type,
+          case_manager_name: cl.case_manager_name || cand.case_manager_name || 'System',
+          period_date: periodDate,
+          amount_bhd: Number(cl.claim_amount_bhd || 0),
+          is_disputed: String(cl.status || '').toLowerCase() === 'disputed' || Boolean(linkedDisp),
+          invoiced_count: invCount,
+          is_invoiced: invCount > 0,
+          invoice_nos_text: invNos.join(', '),
+          invoice_dates_text: invDates.join(', '),
+          invoiced_by_text: invActors.join(', ')
+        };
+      })
+      .filter(r => {
+        if (dateFrom && (!r.period_date || r.period_date < dateFrom)) return false;
+        if (dateTo && (!r.period_date || r.period_date > dateTo)) return false;
+        if (selectedCaseManager && selectedCaseManager !== 'all') {
+          if (String(r.case_manager_name || '').trim().toLowerCase() !== selectedCaseManager.trim().toLowerCase()) {
+            return false;
+          }
+        }
+        if (selectedBillingStatus === 'invoiced' && !r.is_invoiced) return false;
+        if (selectedBillingStatus === 'uninvoiced' && r.is_invoiced) return false;
+        return true;
+      })
+      .sort((a, b) => String(a.period_date || '').localeCompare(String(b.period_date || '')));
+  }, [claims, candidateLookup, milestoneMap, disputes, claimInvoiceMap, dateFrom, dateTo, selectedCaseManager, selectedBillingStatus]);
+
+  const invoicedReportTotals = useMemo(() => {
+    return invoicedReportData.reduce((acc, r) => {
+      acc.totalCount += 1;
+      acc.totalAmt += r.amount_bhd;
+      if (r.is_invoiced) {
+        acc.invoicedCount += 1;
+        acc.invoicedAmt += r.amount_bhd;
+      } else {
+        acc.uninvoicedCount += 1;
+        acc.uninvoicedAmt += r.amount_bhd;
+      }
+      return acc;
+    }, { totalCount: 0, totalAmt: 0, invoicedCount: 0, invoicedAmt: 0, uninvoicedCount: 0, uninvoicedAmt: 0 });
+  }, [invoicedReportData]);
+
+  const invoicedReportColumns = [
+    {
+      key: 'claim_ref',
+      label: 'Claim Ref',
+      sortable: true,
+      render: (val, row) => (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
+          <strong style={{ fontFamily: 'var(--font-mono)', color: 'var(--primary)' }}>{val}</strong>
+          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{row.candidate_ref}</span>
+        </div>
+      )
+    },
+    {
+      key: 'candidate_name',
+      label: 'Candidate & Employer',
+      sortable: true,
+      render: (val, row) => (
+        <div>
+          <strong>{val}</strong>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{row.company_name}</div>
+        </div>
+      )
+    },
+    {
+      key: 'milestone_title',
+      label: 'Milestone Gate',
+      sortable: true,
+      render: (val, row) => (
+        <span className={`badge ${row.claim_type === 'additional' ? 'badge-primary' : 'badge-info'}`}>
+          {row.claim_type === 'additional' ? '✨ Additional Gate' : (val || row.claim_type)}
+        </span>
+      )
+    },
+    {
+      key: 'period_date',
+      label: 'Due / Claim Date',
+      sortable: true,
+      render: (val) => window.formatAppDate ? window.formatAppDate(val) : (val || '—')
+    },
+    {
+      key: 'case_manager_name',
+      label: 'Case Manager',
+      sortable: true,
+      render: (val) => <span className="badge badge-neutral">{val || 'System'}</span>
+    },
+    {
+      key: 'is_invoiced',
+      label: 'Billing Status',
+      sortable: true,
+      render: (val, row) => (
+        val ? (
+          <span className="badge badge-success" style={{ fontWeight: 700 }}>
+            ✓ Invoiced ({row.invoiced_count}x)
+          </span>
+        ) : (
+          <span className="badge badge-warning" style={{ fontWeight: 700 }}>
+            ⏳ Uninvoiced (0x)
+          </span>
+        )
+      )
+    },
+    {
+      key: 'invoice_nos_text',
+      label: 'Invoice No(s) & Date',
+      sortable: true,
+      render: (val, row) => val ? (
+        <div>
+          <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--primary)', fontSize: '0.78rem' }}>{val}</div>
+          {row.invoice_dates_text && (
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{row.invoice_dates_text}</div>
+          )}
+        </div>
+      ) : <span style={{ color: 'var(--text-muted)' }}>—</span>
+    },
+    {
+      key: 'invoiced_by_text',
+      label: 'Invoiced By',
+      sortable: true,
+      render: (val) => val ? <span style={{ fontWeight: 600, fontSize: '0.8rem' }}>{val}</span> : <span style={{ color: 'var(--text-muted)' }}>—</span>
+    },
+    {
+      key: 'amount_bhd',
+      label: `Amount (${currency})`,
+      sortable: true,
+      render: (val) => <strong style={{ fontFamily: 'var(--font-mono)' }}>{Number(val || 0).toFixed(3)}</strong>
+    }
+  ];
+
   const handleExportExcel = () => {
     const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const periodLabel = `${dateFrom || 'Start'} to ${dateTo || 'Latest'}`;
@@ -466,6 +646,35 @@ function MonthlyReportsView({ state }) {
           <td style="text-align:right;mso-number-format:'0.000';">${outstandingTotals.paid.toFixed(3)}</td>
           <td style="text-align:right;mso-number-format:'0.000';">${outstandingTotals.outstanding.toFixed(3)}</td>
           <td></td>
+        </tr>
+      `;
+    } else if (activeReport === 'invoiced_status') {
+      if (invoicedReportData.length === 0) {
+        window.AppStore.showNotification('No claims found for this period to export', 'warning');
+        return;
+      }
+      title = `Invoiced & Uninvoiced Claims Report (${periodLabel})`;
+      headers = ['Claim Ref', 'Candidate Ref', 'Candidate Name', 'Employer', 'Milestone Gate', 'Due / Claim Date', 'Case Manager', 'Billing Status', 'Times Invoiced', 'Invoice No(s)', 'Invoice Date(s)', 'Invoiced By', `Amount (${currency})`];
+      rowsHtml = invoicedReportData.map(r => `
+        <tr>
+          <td>${esc(r.claim_ref)}</td>
+          <td>${esc(r.candidate_ref)}</td>
+          <td>${esc(r.candidate_name)}</td>
+          <td>${esc(r.company_name)}</td>
+          <td>${esc(r.claim_type === 'additional' ? 'Additional Gate' : (r.milestone_title || r.claim_type))}</td>
+          <td>${esc(r.period_date)}</td>
+          <td>${esc(r.case_manager_name)}</td>
+          <td>${r.is_invoiced ? 'Invoiced' : 'Uninvoiced'}</td>
+          <td>${r.invoiced_count}</td>
+          <td>${esc(r.invoice_nos_text)}</td>
+          <td>${esc(r.invoice_dates_text)}</td>
+          <td>${esc(r.invoiced_by_text)}</td>
+          <td style="text-align:right;mso-number-format:'0.000';">${r.amount_bhd.toFixed(3)}</td>
+        </tr>
+      `).join('') + `
+        <tr style="background:#f1f5f9;font-weight:bold;">
+          <td colspan="12" style="text-align:right;">TOTAL (${invoicedReportTotals.invoicedCount} Invoiced / ${invoicedReportTotals.uninvoicedCount} Uninvoiced):</td>
+          <td style="text-align:right;mso-number-format:'0.000';">${invoicedReportTotals.totalAmt.toFixed(3)}</td>
         </tr>
       `;
     } else {
@@ -507,7 +716,7 @@ function MonthlyReportsView({ state }) {
     const blob = new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `${activeReport === 'outstanding' ? 'Outstanding_Active_Claims' : 'Monthly_Claims_Report'}_${new Date().toISOString().split('T')[0]}.xls`;
+    link.download = `${activeReport === 'outstanding' ? 'Outstanding_Active_Claims' : (activeReport === 'invoiced_status' ? 'Invoiced_Uninvoiced_Report' : 'Monthly_Claims_Report')}_${new Date().toISOString().split('T')[0]}.xls`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -549,6 +758,14 @@ function MonthlyReportsView({ state }) {
           onClick={() => setActiveReport('monthly_claims')}
         >
           2️⃣ Claims Claimed for the Month
+        </button>
+        <button
+          type="button"
+          className={`btn ${activeReport === 'invoiced_status' ? 'btn-primary' : 'btn-outline'}`}
+          style={{ fontWeight: 700, fontSize: '0.85rem' }}
+          onClick={() => setActiveReport('invoiced_status')}
+        >
+          3️⃣ Invoiced &amp; Uninvoiced Report
         </button>
       </div>
 
@@ -637,23 +854,41 @@ function MonthlyReportsView({ state }) {
                   </select>
                 )}
               </div>
-              <div style={{ minWidth: '170px' }}>
-                <label className="form-label" style={{ fontWeight: 700, fontSize: '0.8rem', marginBottom: '4px' }}>
-                  🏷️ Filter by Status:
-                </label>
-                <select
-                  className="select-control"
-                  value={selectedClaimStatus}
-                  onChange={e => setSelectedClaimStatus(e.target.value)}
-                  style={{ fontSize: '0.82rem', padding: '0.4rem 0.6rem' }}
-                >
-                  <option value="all">All Statuses</option>
-                  <option value="undisputed">Unsettled</option>
-                  <option value="settled">Settled</option>
-                  <option value="disputed">Disputed</option>
-                  <option value="terminated">Terminated</option>
-                </select>
-              </div>
+              {activeReport === 'invoiced_status' ? (
+                <div style={{ minWidth: '175px' }}>
+                  <label className="form-label" style={{ fontWeight: 700, fontSize: '0.8rem', marginBottom: '4px' }}>
+                    🧾 Billing Status:
+                  </label>
+                  <select
+                    className="select-control"
+                    value={selectedBillingStatus}
+                    onChange={e => setSelectedBillingStatus(e.target.value)}
+                    style={{ fontSize: '0.82rem', padding: '0.4rem 0.6rem' }}
+                  >
+                    <option value="all">All (Invoiced &amp; Uninvoiced)</option>
+                    <option value="invoiced">✓ Invoiced Only</option>
+                    <option value="uninvoiced">⏳ Uninvoiced Only</option>
+                  </select>
+                </div>
+              ) : (
+                <div style={{ minWidth: '170px' }}>
+                  <label className="form-label" style={{ fontWeight: 700, fontSize: '0.8rem', marginBottom: '4px' }}>
+                    🏷️ Filter by Status:
+                  </label>
+                  <select
+                    className="select-control"
+                    value={selectedClaimStatus}
+                    onChange={e => setSelectedClaimStatus(e.target.value)}
+                    style={{ fontSize: '0.82rem', padding: '0.4rem 0.6rem' }}
+                  >
+                    <option value="all">All Statuses</option>
+                    <option value="undisputed">Unsettled</option>
+                    <option value="settled">Settled</option>
+                    <option value="disputed">Disputed</option>
+                    <option value="terminated">Terminated</option>
+                  </select>
+                </div>
+              )}
             </>
           )}
 
@@ -674,6 +909,17 @@ function MonthlyReportsView({ state }) {
           </div>
           <div style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--danger)', fontFamily: 'var(--font-mono)' }}>
             Total Outstanding Due: {currency} {outstandingTotals.outstanding.toFixed(3)}
+          </div>
+        </div>
+      ) : activeReport === 'invoiced_status' ? (
+        <div className="card" style={{ padding: '0.85rem 1.25rem', marginBottom: '1rem', display: 'flex', flexWrap: 'wrap', gap: '1.5rem', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', fontSize: '0.85rem' }}>
+            <span>Total Claims in Period: <strong>{invoicedReportTotals.totalCount}</strong></span>
+            <span>Invoiced: <strong style={{ color: 'var(--success)', fontFamily: 'var(--font-mono)' }}>{invoicedReportTotals.invoicedCount} ({currency} {invoicedReportTotals.invoicedAmt.toFixed(3)})</strong></span>
+            <span>Uninvoiced: <strong style={{ color: 'var(--warning)', fontFamily: 'var(--font-mono)' }}>{invoicedReportTotals.uninvoicedCount} ({currency} {invoicedReportTotals.uninvoicedAmt.toFixed(3)})</strong></span>
+          </div>
+          <div style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--primary)', fontFamily: 'var(--font-mono)' }}>
+            Period Total: {currency} {invoicedReportTotals.totalAmt.toFixed(3)}
           </div>
         </div>
       ) : (
@@ -704,6 +950,15 @@ function MonthlyReportsView({ state }) {
             searchKeys={['candidate_ref', 'candidate_name', 'candidate_cpr', 'company_name', 'employer_cr', 'case_manager_name', 'claims_summary_text']}
             exportFilename="Outstanding_Due_Active_Claims.csv"
             emptyMessage="No active outstanding claims found for the selected period."
+          />
+        ) : activeReport === 'invoiced_status' ? (
+          <window.DataTable
+            columns={invoicedReportColumns}
+            data={invoicedReportData}
+            searchPlaceholder="🔍 Search Claim Ref, Candidate, Employer, Invoice No, User..."
+            searchKeys={['claim_ref', 'candidate_ref', 'candidate_name', 'company_name', 'milestone_title', 'case_manager_name', 'invoice_nos_text', 'invoiced_by_text']}
+            exportFilename="Invoiced_Uninvoiced_Report.csv"
+            emptyMessage="No claims found for the selected period."
           />
         ) : (
           <window.DataTable
