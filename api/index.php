@@ -60,6 +60,7 @@ require_once __DIR__ . '/models/Milestone.php';
 require_once __DIR__ . '/models/Claim.php';
 require_once __DIR__ . '/models/Dispute.php';
 require_once __DIR__ . '/models/Payment.php';
+require_once __DIR__ . '/models/Invoice.php';
 require_once __DIR__ . '/models/Setting.php';
 require_once __DIR__ . '/models/Report.php';
 require_once __DIR__ . '/models/DocumentCategory.php';
@@ -75,6 +76,7 @@ require_once __DIR__ . '/controllers/MilestoneController.php';
 require_once __DIR__ . '/controllers/ClaimController.php';
 require_once __DIR__ . '/controllers/DisputeController.php';
 require_once __DIR__ . '/controllers/PaymentController.php';
+require_once __DIR__ . '/controllers/InvoiceController.php';
 require_once __DIR__ . '/controllers/SettingController.php';
 require_once __DIR__ . '/controllers/ReportController.php';
 require_once __DIR__ . '/controllers/ChecklistMasterController.php';
@@ -92,6 +94,7 @@ use App\Controllers\MilestoneController;
 use App\Controllers\ClaimController;
 use App\Controllers\DisputeController;
 use App\Controllers\PaymentController;
+use App\Controllers\InvoiceController;
 use App\Controllers\SettingController;
 use App\Controllers\ReportController;
 use App\Controllers\ChecklistMasterController;
@@ -235,6 +238,13 @@ $router->post('/document-categories', [DocumentCategoryController::class, 'creat
 $router->put('/document-categories/{id}', [DocumentCategoryController::class, 'update']);
 $router->post('/document-categories/{id}', [DocumentCategoryController::class, 'update']);
 $router->delete('/document-categories/{id}', [DocumentCategoryController::class, 'delete']);
+
+// ==================== INVOICES MICRO ROUTES ====================
+$router->get('/invoices', [InvoiceController::class, 'index']);
+$router->get('/invoices/next-code', [InvoiceController::class, 'nextCode']);
+$router->post('/invoices', [InvoiceController::class, 'create']);
+$router->put('/invoices/{id}', [InvoiceController::class, 'update']);
+$router->delete('/invoices/{id}', [InvoiceController::class, 'delete']);
 
 // ==================== EXECUTIVE REPORTS & KPI MICRO ROUTES ====================
 $router->get('/bootstrap', [ReportController::class, 'bootstrap']);

@@ -50,6 +50,7 @@ class Database {
                         self::ensureCandidateApprovalColumns(self::$pdo);
                         self::ensureCandidateExtraColumns(self::$pdo);
                         self::ensureInterviewTables(self::$pdo);
+                        self::ensureInvoicesTable(self::$pdo);
                         self::ensureClaimColumns(self::$pdo);
                     } catch (Exception $migrationError) {
                         // Non-fatal: continue with existing schema
@@ -836,8 +837,99 @@ class Database {
             'claims'                   => $claims,
             'disputes'                 => $disputes,
             'payments'                 => $payments,
+            'invoices'                 => self::loadInvoicesFromMySQL($pdo),
             'audit_logs'               => $auditLogs
         ];
+    }
+
+    private static function ensureInvoicesTable(PDO $pdo): void {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `invoices` (
+                `id` INT AUTO_INCREMENT PRIMARY KEY,
+                `invoice_no` VARCHAR(64) NOT NULL UNIQUE,
+                `invoice_date` DATE NOT NULL,
+                `due_date` DATE NULL,
+                `company_name` VARCHAR(191) NULL,
+                `total_amount_bhd` DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                `status` VARCHAR(32) NOT NULL DEFAULT 'issued',
+                `notes` TEXT NULL,
+                `items` LONGTEXT NULL,
+                `claim_ids` LONGTEXT NULL,
+                `created_by` VARCHAR(150) NULL,
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        ");
+    }
+
+    private static function loadInvoicesFromMySQL(PDO $pdo): array {
+        try {
+            self::ensureInvoicesTable($pdo);
+            $rows = $pdo->query("SELECT * FROM invoices ORDER BY id DESC")->fetchAll();
+            return array_map(function ($inv) {
+                $inv['id'] = (int)$inv['id'];
+                $inv['total_amount_bhd'] = (float)($inv['total_amount_bhd'] ?? 0);
+                if (!empty($inv['items']) && is_string($inv['items'])) {
+                    $dec = json_decode($inv['items'], true);
+                    $inv['items'] = is_array($dec) ? $dec : [];
+                } else {
+                    $inv['items'] = [];
+                }
+                if (!empty($inv['claim_ids']) && is_string($inv['claim_ids'])) {
+                    $decIds = json_decode($inv['claim_ids'], true);
+                    $inv['claim_ids'] = is_array($decIds) ? $decIds : [];
+                } else {
+                    $inv['claim_ids'] = [];
+                }
+                return $inv;
+            }, $rows);
+        } catch (Exception $e) {
+            return [];
+        }
+    }
+
+    private static function saveInvoicesToMySQL(PDO $pdo, array $invoices): void {
+        try {
+            self::ensureInvoicesTable($pdo);
+            if (empty($invoices)) {
+                $pdo->exec("DELETE FROM invoices");
+                return;
+            }
+            $keepIds = array_values(array_filter(array_map(fn($inv) => (int)($inv['id'] ?? 0), $invoices)));
+            if (!empty($keepIds)) {
+                $ph = implode(',', array_fill(0, count($keepIds), '?'));
+                $pdo->prepare("DELETE FROM invoices WHERE id NOT IN ($ph)")->execute($keepIds);
+            }
+            $stmt = $pdo->prepare("INSERT INTO invoices (id, invoice_no, invoice_date, due_date, company_name, total_amount_bhd, status, notes, items, claim_ids, created_by, created_at)
+                VALUES (:id, :invoice_no, :invoice_date, :due_date, :company_name, :total_amount_bhd, :status, :notes, :items, :claim_ids, :created_by, :created_at)
+                ON DUPLICATE KEY UPDATE
+                    invoice_date = VALUES(invoice_date),
+                    due_date = VALUES(due_date),
+                    company_name = VALUES(company_name),
+                    total_amount_bhd = VALUES(total_amount_bhd),
+                    status = VALUES(status),
+                    notes = VALUES(notes),
+                    items = VALUES(items),
+                    claim_ids = VALUES(claim_ids)");
+            foreach ($invoices as $inv) {
+                $stmt->execute([
+                    ':id'               => (int)$inv['id'],
+                    ':invoice_no'       => $inv['invoice_no'] ?? ('INV-' . $inv['id']),
+                    ':invoice_date'     => $inv['invoice_date'] ?? date('Y-m-d'),
+                    ':due_date'         => $inv['due_date'] ?? null,
+                    ':company_name'     => $inv['company_name'] ?? null,
+                    ':total_amount_bhd' => (float)($inv['total_amount_bhd'] ?? 0),
+                    ':status'           => $inv['status'] ?? 'issued',
+                    ':notes'            => $inv['notes'] ?? '',
+                    ':items'            => json_encode($inv['items'] ?? [], JSON_UNESCAPED_UNICODE),
+                    ':claim_ids'        => json_encode($inv['claim_ids'] ?? [], JSON_UNESCAPED_UNICODE),
+                    ':created_by'       => $inv['created_by'] ?? 'System',
+                    ':created_at'       => $inv['created_at'] ?? date('Y-m-d H:i:s')
+                ]);
+            }
+        } catch (Exception $e) {
+            error_log("saveInvoicesToMySQL Error: " . $e->getMessage());
+        }
     }
 
     public static function getDefaultEvents(): array {
@@ -1462,6 +1554,11 @@ class Database {
             // 14. Job Interview Candidates
             if (isset($data['job_interview_candidates']) && is_array($data['job_interview_candidates'])) {
                 self::saveInterviewCandidatesToMySQL($pdo, $data['job_interview_candidates']);
+            }
+
+            // 15. Invoices
+            if (isset($data['invoices']) && is_array($data['invoices'])) {
+                self::saveInvoicesToMySQL($pdo, $data['invoices']);
             }
 
             $pdo->commit();

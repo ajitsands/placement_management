@@ -182,6 +182,17 @@ class ApiService {
     recordPayment: (paymentData) => this.request('/payments', { method: 'POST', body: paymentData })
   };
 
+  invoices = {
+    getAll: (params = {}) => {
+      const qs = new URLSearchParams(params).toString();
+      return this.request(`/invoices${qs ? '?' + qs : ''}`);
+    },
+    getNextCode: () => this.request('/invoices/next-code'),
+    create: (data) => this.request('/invoices', { method: 'POST', body: data }),
+    update: (id, data) => this.request(`/invoices/${id}`, { method: 'PUT', body: data }),
+    delete: (id) => this.request(`/invoices/${id}`, { method: 'DELETE' })
+  };
+
   checklistMaster = {
     getAll: (params = {}) => {
       const qs = new URLSearchParams(params).toString();

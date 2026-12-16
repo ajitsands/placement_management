@@ -118,6 +118,7 @@ const APP_VALID_TABS = [
   'milestones',
   'claims',
   'disputes',
+  'invoices',
   'payments',
   'monthly_reports',
   'reports',
@@ -478,6 +479,7 @@ class AppStoreClass {
             claims: preloadedBoot.claims || [],
             disputes: preloadedBoot.disputes || [],
             payments: preloadedBoot.payments || [],
+            invoices: preloadedBoot.invoices || [],
             users: Array.isArray(preloadedBoot.users) && preloadedBoot.users.length > 0 ? preloadedBoot.users : (this.state.users || []),
             caseManagerActivities: preloadedBoot.activities || []
           });
@@ -517,6 +519,7 @@ class AppStoreClass {
               claims: boot.claims || [],
               disputes: boot.disputes || [],
               payments: boot.payments || [],
+              invoices: boot.invoices || [],
               users: Array.isArray(boot.users) && boot.users.length > 0 ? boot.users : (this.state.users || []),
               caseManagerActivities: boot.activities || []
             });

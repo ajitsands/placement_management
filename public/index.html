@@ -68,17 +68,17 @@
   </div>
 
   <!-- Micro-API Client -->
-  <script src="js/services/api.js?v=8.12"></script>
+  <script src="js/services/api.js?v=8.13"></script>
 
   <!-- Central State Management Store -->
-  <script src="js/state/store.js?v=9.5"></script>
+  <script src="js/state/store.js?v=9.6"></script>
 
   <!-- Fast Parallel + IndexedDB-Cached JSX Loader -->
   <script src="js/babel-cache-loader.js?v=1.2"></script>
   <script>
     window.loadAppJSXScripts([
       'js/components/DataTable.js?v=8.3',
-      'js/components/Navbar.js?v=8.10',
+      'js/components/Navbar.js?v=8.11',
       'js/components/InterviewModals.js?v=1.3',
       'js/components/Modals.js?v=9.39',
       'js/views/LoginView.js?v=8.2',
@@ -91,13 +91,14 @@
       'js/views/MilestonesView.js?v=8.8',
       'js/views/ClaimsView.js?v=8.8',
       'js/views/DisputesView.js?v=8.10',
+      'js/views/InvoicesView.js?v=1.0',
       'js/views/PaymentsView.js?v=8.9',
       'js/views/MonthlyReportsView.js?v=1.2',
       'js/views/ReportsView.js?v=8.9',
       'js/views/UsersView.js?v=8.2',
       'js/views/SettingsView.js?v=8.2',
       'js/views/ProfileView.js?v=8.2',
-      'js/app.js?v=8.5'
+      'js/app.js?v=8.6'
     ]).catch(function(err) {
       console.error('App boot failed:', err);
       var root = document.getElementById('root');

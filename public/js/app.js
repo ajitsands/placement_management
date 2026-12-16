@@ -41,6 +41,8 @@ function App() {
         return <window.ClaimsView state={state} />;
       case 'disputes':
         return <window.DisputesView state={state} />;
+      case 'invoices':
+        return <window.InvoicesView state={state} />;
       case 'payments':
         return <window.PaymentsView state={state} />;
       case 'monthly_reports':

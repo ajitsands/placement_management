@@ -18,6 +18,7 @@ use App\Models\Milestone;
 use App\Models\Claim;
 use App\Models\Dispute;
 use App\Models\Payment;
+use App\Models\Invoice;
 use App\Models\AuditLog;
 use App\Models\User;
 
@@ -52,6 +53,7 @@ class ReportController {
             'claims'              => Claim::all($scope),
             'disputes'            => Dispute::all($scope),
             'payments'            => Payment::all($scope),
+            'invoices'            => Invoice::all(),
             'activities'          => $activities,
             'users'               => $users
         ]);
