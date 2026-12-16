@@ -15,7 +15,6 @@ function PaymentsView({ state }) {
     return v !== null ? v : d;
   };
 
-  const [selectedCandidate, setSelectedCandidate] = useState(() => readSaved('candidate'));
   const [selectedCaseManager, setSelectedCaseManager] = useState(() => readSaved('case_manager'));
   const [selectedMilestone, setSelectedMilestone] = useState(() => readSaved('milestone'));
   const [dateFrom, setDateFrom] = useState(() => readSaved('date_from'));
@@ -24,7 +23,6 @@ function PaymentsView({ state }) {
 
   // Reset all payment filters to default on user switch or login
   useEffect(() => {
-    setSelectedCandidate('');
     setSelectedCaseManager('');
     setSelectedMilestone('');
     setDateFrom('');
@@ -35,20 +33,18 @@ function PaymentsView({ state }) {
     setter(val);
     sessionStorage.setItem('sands_payments_filter_' + key, val);
   };
-  const handleCandidateChange = persist(setSelectedCandidate, 'candidate');
   const handleCaseManagerChange = persist(setSelectedCaseManager, 'case_manager');
   const handleMilestoneChange = persist(setSelectedMilestone, 'milestone');
   const handleDateFromChange = persist(setDateFrom, 'date_from');
   const handleDateToChange = persist(setDateTo, 'date_to');
   const handleClearDates = () => { handleDateFromChange(''); handleDateToChange(''); };
   const handleResetAll = () => {
-    handleCandidateChange('');
     handleCaseManagerChange('');
     handleMilestoneChange('');
     handleClearDates();
   };
 
-  const activeFiltersCount = (selectedCandidate ? 1 : 0) + (selectedCaseManager ? 1 : 0) + (selectedMilestone ? 1 : 0) + ((dateFrom || dateTo) ? 1 : 0);
+  const activeFiltersCount = (selectedCaseManager ? 1 : 0) + (selectedMilestone ? 1 : 0) + ((dateFrom || dateTo) ? 1 : 0);
   const hasActiveFilters = activeFiltersCount > 0;
 
   // Lookups
@@ -132,7 +128,6 @@ function PaymentsView({ state }) {
   // Display Data with Filtering
   const displayData = useMemo(() => {
     return (payments || []).filter(p => {
-      if (selectedCandidate && String(p.candidate_id) !== String(selectedCandidate)) return false;
       if (selectedCaseManager) {
         const cm = String(p.case_manager_name || '').toLowerCase().trim();
         if (cm !== String(selectedCaseManager).toLowerCase().trim()) return false;
@@ -154,7 +149,7 @@ function PaymentsView({ state }) {
       }
       return true;
     });
-  }, [payments, selectedCandidate, selectedCaseManager, selectedMilestone, dateFrom, dateTo]);
+  }, [payments, selectedCaseManager, selectedMilestone, dateFrom, dateTo]);
 
   // Print Receipt PDF Generator
   const generateReceiptHtml = (payment, appSettings = {}) => {
@@ -1168,26 +1163,6 @@ function PaymentsView({ state }) {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.85rem' }}>
-          {/* Candidate Filter */}
-          <div style={filterBox('1 1 230px', '210px')}>
-            <label style={labelStyle}><span>👤</span> Candidate:</label>
-            <div style={{ flex: 1, minWidth: '150px' }}>
-              {SearchableSelect ? (
-                <SearchableSelect
-                  options={candidateOptions}
-                  value={selectedCandidate}
-                  onChange={handleCandidateChange}
-                  placeholder={candidateOptions[0]?.label || 'All Candidates'}
-                  searchPlaceholder="Search candidate, CPR, ref..."
-                />
-              ) : (
-                <select className="select-control" value={selectedCandidate} onChange={e => handleCandidateChange(e.target.value)}>
-                  {candidateOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                </select>
-              )}
-            </div>
-          </div>
-
           {/* Case Manager Filter */}
           <div style={filterBox('1 1 200px', '180px')}>
             <label style={labelStyle}><span>👔</span> Case Manager:</label>
