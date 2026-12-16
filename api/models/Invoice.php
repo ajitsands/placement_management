@@ -19,6 +19,7 @@ class Invoice {
             }
             $inv['id'] = (int)($inv['id'] ?? 0);
             $inv['total_amount_bhd'] = (float)($inv['total_amount_bhd'] ?? 0);
+            $inv['generation_count'] = max(1, (int)($inv['generation_count'] ?? 1));
             if (is_string($inv['items'] ?? null)) {
                 $decoded = json_decode($inv['items'], true);
                 $inv['items'] = is_array($decoded) ? $decoded : [];
@@ -108,6 +109,7 @@ class Invoice {
             'company_name'     => $companyName,
             'total_amount_bhd' => round($totalAmount > 0 ? $totalAmount : (float)($data['total_amount_bhd'] ?? 0), 3),
             'status'           => !empty($data['status']) ? strtolower(trim((string)$data['status'])) : 'issued',
+            'generation_count' => max(1, (int)($data['generation_count'] ?? 1)),
             'notes'            => trim((string)($data['notes'] ?? '')),
             'items'            => $items,
             'claim_ids'        => $claimIds,
@@ -131,6 +133,11 @@ class Invoice {
                 if (isset($data['invoice_date'])) $inv['invoice_date'] = trim((string)$data['invoice_date']);
                 if (isset($data['due_date'])) $inv['due_date'] = trim((string)$data['due_date']);
                 if (isset($data['notes'])) $inv['notes'] = trim((string)$data['notes']);
+                if (!empty($data['increment_count'])) {
+                    $inv['generation_count'] = max(1, (int)($inv['generation_count'] ?? 1)) + 1;
+                } elseif (isset($data['generation_count'])) {
+                    $inv['generation_count'] = max(1, (int)$data['generation_count']);
+                }
                 $inv['updated_at'] = date('Y-m-d H:i:s');
                 Database::saveStore($store);
                 return self::find($id);

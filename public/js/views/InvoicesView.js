@@ -19,6 +19,7 @@ function InvoicesView({ state }) {
   const [dueFrom, setDueFrom] = useState('');
   const [dueTo, setDueTo] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'undisputed' | 'disputed'
+  const [invoiceCountFilter, setInvoiceCountFilter] = useState('uninvoiced'); // 'uninvoiced' | 'invoiced' | 'all'
   const [selectedEmployer, setSelectedEmployer] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClaimIds, setSelectedClaimIds] = useState([]);
@@ -29,6 +30,7 @@ function InvoicesView({ state }) {
     setDueFrom('');
     setDueTo('');
     setStatusFilter('all');
+    setInvoiceCountFilter('uninvoiced');
   }, [currentUser?.id, currentUser?.role]);
 
   const handleScopeChange = (val) => {
@@ -59,22 +61,26 @@ function InvoicesView({ state }) {
     return map;
   }, [milestones]);
 
-  const invoicedClaimIdSet = useMemo(() => {
-    const set = new Set();
+  const claimInvoiceCountMap = useMemo(() => {
+    const map = {};
     (invoices || []).forEach(inv => {
       if (String(inv.status || '').toLowerCase() === 'cancelled') return;
-      (inv.claim_ids || []).forEach(cid => set.add(Number(cid)));
-      (inv.items || []).forEach(it => {
-        if (it.claim_id) set.add(Number(it.claim_id));
+      const ids = new Set([
+        ...(inv.claim_ids || []).map(Number),
+        ...(inv.items || []).filter(it => it.claim_id).map(it => Number(it.claim_id))
+      ]);
+      ids.forEach(cid => {
+        if (!map[cid]) map[cid] = { count: 0, invoiceNos: [] };
+        map[cid].count += 1;
+        if (inv.invoice_no) map[cid].invoiceNos.push(inv.invoice_no);
       });
     });
-    return set;
+    return map;
   }, [invoices]);
 
-  // All uninvoiced claims enriched with Candidate Name, Ref, Employer, Due Date, Amount & Disputed Status
+  // All claims enriched with Candidate Name, Ref, Employer, Due Date, Amount, Disputed Status & Invoice Generation Count
   const uninvoicedItems = useMemo(() => {
     return (claims || [])
-      .filter(cl => !invoicedClaimIdSet.has(Number(cl.id)))
       .map(cl => {
         const cand = candidateMap[Number(cl.candidate_id)] || {};
         const ms = milestoneMap[Number(cl.milestone_id)] || {};
@@ -84,6 +90,7 @@ function InvoicesView({ state }) {
         const st = String(cl.status || '').toLowerCase();
         const isDisputed = st === 'disputed' || st === 'terminated' || Boolean(linkedDisp);
         const dueDate = ms.due_date || cl.claim_date || (cl.created_at ? String(cl.created_at).slice(0, 10) : '');
+        const invMeta = claimInvoiceCountMap[Number(cl.id)] || { count: 0, invoiceNos: [] };
         return {
           claim_id: Number(cl.id),
           claim_ref: cl.claim_ref || `CLM-${cl.id}`,
@@ -100,13 +107,15 @@ function InvoicesView({ state }) {
           is_disputed: isDisputed,
           dispute_ref: linkedDisp ? (window.getDisputeRef ? window.getDisputeRef(linkedDisp) : (linkedDisp.dispute_ref || `DISP-${linkedDisp.id}`)) : '',
           dispute_reason: linkedDisp?.dispute_reason || '',
+          invoiced_count: invMeta.count,
+          invoiced_nos: invMeta.invoiceNos,
           case_manager_id: cl.case_manager_id || cand.case_manager_id || null,
           case_manager_name: cl.case_manager_name || cand.case_manager_name || '',
           assigned_case_managers: Array.isArray(cand.assigned_case_managers) ? cand.assigned_case_managers : []
         };
       })
       .sort((a, b) => String(a.due_date || '').localeCompare(String(b.due_date || '')));
-  }, [claims, invoicedClaimIdSet, candidateMap, milestoneMap, disputes]);
+  }, [claims, claimInvoiceCountMap, candidateMap, milestoneMap, disputes]);
 
   const isUserMatch = (cm) => {
     if (!cm || !currentUser) return false;
@@ -195,6 +204,8 @@ function InvoicesView({ state }) {
 
   const filteredUninvoiced = useMemo(() => {
     return scopedUninvoiced.filter(it => {
+      if (invoiceCountFilter === 'uninvoiced' && it.invoiced_count > 0) return false;
+      if (invoiceCountFilter === 'invoiced' && it.invoiced_count === 0) return false;
       if (selectedCaseManager && !matchesCaseManagerFilter(it, selectedCaseManager)) return false;
       if (dueFrom && String(it.due_date || '') < dueFrom) return false;
       if (dueTo && String(it.due_date || '') > dueTo) return false;
@@ -208,7 +219,7 @@ function InvoicesView({ state }) {
       }
       return true;
     });
-  }, [scopedUninvoiced, selectedCaseManager, dueFrom, dueTo, statusFilter, selectedEmployer, searchQuery]);
+  }, [scopedUninvoiced, invoiceCountFilter, selectedCaseManager, dueFrom, dueTo, statusFilter, selectedEmployer, searchQuery]);
 
   const selectedItems = useMemo(() => {
     const idSet = new Set(selectedClaimIds.map(Number));
@@ -308,7 +319,11 @@ function InvoicesView({ state }) {
     }
   };
 
-  const handlePrintInvoice = (inv) => {
+  const handlePrintInvoice = async (inv) => {
+    try {
+      await window.api.invoices.update(inv.id, { increment_count: true });
+      window.AppStore.refreshData(true);
+    } catch (e) {}
     const win = window.open('', '_blank', 'width=900,height=700');
     if (!win) {
       window.print();
@@ -493,6 +508,20 @@ function InvoicesView({ state }) {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>🧾 Billing:</span>
+                <select
+                  className="select-control"
+                  style={{ padding: '0.3rem 0.65rem', fontSize: '0.8rem', minWidth: '150px', width: 'auto' }}
+                  value={invoiceCountFilter}
+                  onChange={e => setInvoiceCountFilter(e.target.value)}
+                >
+                  <option value="uninvoiced">Uninvoiced (0x)</option>
+                  <option value="invoiced">Invoiced (1x+)</option>
+                  <option value="all">All Items</option>
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                 <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>⚖️ Status:</span>
                 <select
                   className="select-control"
@@ -580,6 +609,7 @@ function InvoicesView({ state }) {
                   <th style={{ padding: '0.65rem 0.75rem' }}>Employer</th>
                   <th style={{ padding: '0.65rem 0.75rem' }}>Milestone / Claim Ref</th>
                   <th style={{ padding: '0.65rem 0.75rem' }}>Dispute Status</th>
+                  <th style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>Times Invoiced</th>
                   <th style={{ padding: '0.65rem 0.75rem', textAlign: 'right' }}>Amount ({currency})</th>
                 </tr>
               </thead>
@@ -642,6 +672,15 @@ function InvoicesView({ state }) {
                           </span>
                         )}
                       </td>
+                      <td style={{ padding: '0.6rem 0.75rem', textAlign: 'center' }}>
+                        <span
+                          className={`badge ${it.invoiced_count > 0 ? 'badge-info' : 'badge-neutral'}`}
+                          style={{ fontSize: '0.72rem', fontWeight: 800, fontFamily: 'var(--font-mono)' }}
+                          title={it.invoiced_nos?.length ? `Invoices: ${it.invoiced_nos.join(', ')}` : 'Not invoiced yet'}
+                        >
+                          {it.invoiced_count}x
+                        </span>
+                      </td>
                       <td style={{ padding: '0.6rem 0.75rem', textAlign: 'right', fontWeight: 800, fontFamily: 'var(--font-mono)', color: 'var(--success)' }}>
                         {Number(it.amount_bhd || 0).toFixed(3)}
                       </td>
@@ -696,6 +735,7 @@ function InvoicesView({ state }) {
                 <th style={{ padding: '0.65rem 0.75rem' }}>Employer</th>
                 <th style={{ padding: '0.65rem 0.75rem' }}>Candidate(s) &amp; Ref No</th>
                 <th style={{ padding: '0.65rem 0.75rem', textAlign: 'right' }}>Amount ({currency})</th>
+                <th style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>Times Generated</th>
                 <th style={{ padding: '0.65rem 0.75rem' }}>Status</th>
                 <th style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>Actions</th>
               </tr>
@@ -724,6 +764,11 @@ function InvoicesView({ state }) {
                   </td>
                   <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right', fontWeight: 800, fontFamily: 'var(--font-mono)', color: 'var(--success)' }}>
                     {Number(inv.total_amount_bhd || 0).toFixed(3)}
+                  </td>
+                  <td style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>
+                    <span className="badge badge-info" style={{ fontSize: '0.72rem', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
+                      {inv.generation_count || 1}x
+                    </span>
                   </td>
                   <td style={{ padding: '0.65rem 0.75rem' }}>
                     <span className={`badge ${inv.status === 'paid' ? 'badge-success' : 'badge-warning'}`} style={{ fontSize: '0.72rem', textTransform: 'uppercase' }}>

@@ -852,6 +852,7 @@ class Database {
                 `company_name` VARCHAR(191) NULL,
                 `total_amount_bhd` DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
                 `status` VARCHAR(32) NOT NULL DEFAULT 'issued',
+                `generation_count` INT NOT NULL DEFAULT 1,
                 `notes` TEXT NULL,
                 `items` LONGTEXT NULL,
                 `claim_ids` LONGTEXT NULL,
@@ -860,6 +861,12 @@ class Database {
                 `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         ");
+        try {
+            $col = $pdo->query("SHOW COLUMNS FROM `invoices` LIKE 'generation_count'")->fetch();
+            if (!$col) {
+                $pdo->exec("ALTER TABLE `invoices` ADD COLUMN `generation_count` INT NOT NULL DEFAULT 1 AFTER `status`");
+            }
+        } catch (\Throwable $e) {}
     }
 
     private static function loadInvoicesFromMySQL(PDO $pdo): array {
@@ -900,14 +907,15 @@ class Database {
                 $ph = implode(',', array_fill(0, count($keepIds), '?'));
                 $pdo->prepare("DELETE FROM invoices WHERE id NOT IN ($ph)")->execute($keepIds);
             }
-            $stmt = $pdo->prepare("INSERT INTO invoices (id, invoice_no, invoice_date, due_date, company_name, total_amount_bhd, status, notes, items, claim_ids, created_by, created_at)
-                VALUES (:id, :invoice_no, :invoice_date, :due_date, :company_name, :total_amount_bhd, :status, :notes, :items, :claim_ids, :created_by, :created_at)
+            $stmt = $pdo->prepare("INSERT INTO invoices (id, invoice_no, invoice_date, due_date, company_name, total_amount_bhd, status, generation_count, notes, items, claim_ids, created_by, created_at)
+                VALUES (:id, :invoice_no, :invoice_date, :due_date, :company_name, :total_amount_bhd, :status, :generation_count, :notes, :items, :claim_ids, :created_by, :created_at)
                 ON DUPLICATE KEY UPDATE
                     invoice_date = VALUES(invoice_date),
                     due_date = VALUES(due_date),
                     company_name = VALUES(company_name),
                     total_amount_bhd = VALUES(total_amount_bhd),
                     status = VALUES(status),
+                    generation_count = VALUES(generation_count),
                     notes = VALUES(notes),
                     items = VALUES(items),
                     claim_ids = VALUES(claim_ids)");
@@ -920,6 +928,7 @@ class Database {
                     ':company_name'     => $inv['company_name'] ?? null,
                     ':total_amount_bhd' => (float)($inv['total_amount_bhd'] ?? 0),
                     ':status'           => $inv['status'] ?? 'issued',
+                    ':generation_count' => max(1, (int)($inv['generation_count'] ?? 1)),
                     ':notes'            => $inv['notes'] ?? '',
                     ':items'            => json_encode($inv['items'] ?? [], JSON_UNESCAPED_UNICODE),
                     ':claim_ids'        => json_encode($inv['claim_ids'] ?? [], JSON_UNESCAPED_UNICODE),
