@@ -19,7 +19,7 @@ function InvoicesView({ state }) {
   const [dueFrom, setDueFrom] = useState('');
   const [dueTo, setDueTo] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'undisputed' | 'disputed'
-  const [invoiceCountFilter, setInvoiceCountFilter] = useState('uninvoiced'); // 'uninvoiced' | 'invoiced' | 'all'
+  const [invoiceCountFilter, setInvoiceCountFilter] = useState('all'); // 'all' | 'uninvoiced' | 'invoiced'
   const [selectedEmployer, setSelectedEmployer] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClaimIds, setSelectedClaimIds] = useState([]);
@@ -30,7 +30,7 @@ function InvoicesView({ state }) {
     setDueFrom('');
     setDueTo('');
     setStatusFilter('all');
-    setInvoiceCountFilter('uninvoiced');
+    setInvoiceCountFilter('all');
   }, [currentUser?.id, currentUser?.role]);
 
   const handleScopeChange = (val) => {
@@ -515,9 +515,9 @@ function InvoicesView({ state }) {
                   value={invoiceCountFilter}
                   onChange={e => setInvoiceCountFilter(e.target.value)}
                 >
+                  <option value="all">All Items</option>
                   <option value="uninvoiced">Uninvoiced (0x)</option>
                   <option value="invoiced">Invoiced (1x+)</option>
-                  <option value="all">All Items</option>
                 </select>
               </div>
 
