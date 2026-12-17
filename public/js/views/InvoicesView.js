@@ -19,7 +19,7 @@ function InvoicesView({ state }) {
   const [dueFrom, setDueFrom] = useState('');
   const [dueTo, setDueTo] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'unsettled' | 'settled' | 'disputed' | 'terminated'
-  const [invoiceCountFilter, setInvoiceCountFilter] = useState('all'); // 'all' | 'uninvoiced' | 'invoiced'
+  const [invoiceCountFilter, setInvoiceCountFilter] = useState('uninvoiced'); // 'uninvoiced' | 'unpaid' | 'invoiced' | 'all'
   const [selectedEmployer, setSelectedEmployer] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClaimIds, setSelectedClaimIds] = useState([]);
@@ -53,7 +53,7 @@ function InvoicesView({ state }) {
     setDueFrom('');
     setDueTo('');
     setStatusFilter('all');
-    setInvoiceCountFilter('all');
+    setInvoiceCountFilter('uninvoiced');
   }, [currentUser?.id, currentUser?.role]);
 
   const handleScopeChange = (val) => {
@@ -325,12 +325,26 @@ function InvoicesView({ state }) {
   }, [scopedUninvoiced]);
 
   const filteredUninvoiced = useMemo(() => {
+    const hasSearch = Boolean(searchQuery.trim());
     return scopedUninvoiced.filter(it => {
-      if (invoiceCountFilter === 'uninvoiced' && it.invoiced_count > 0) return false;
-      if (invoiceCountFilter === 'invoiced' && it.invoiced_count === 0) return false;
+      const stLower = String(it.claim_status || 'unsettled').toLowerCase();
+      const hasPaidInv = (it.invoiced_list || []).some(iv => String(iv.status || '').toLowerCase() === 'paid');
+      const isUnpaid = stLower !== 'settled' && !hasPaidInv;
+
+      if (invoiceCountFilter === 'uninvoiced') {
+        if (hasSearch) {
+          if (it.invoiced_count > 0 && !isUnpaid) return false;
+        } else if (it.invoiced_count > 0) {
+          return false;
+        }
+      } else if (invoiceCountFilter === 'unpaid') {
+        if (!isUnpaid) return false;
+      } else if (invoiceCountFilter === 'invoiced') {
+        if (it.invoiced_count === 0) return false;
+      }
       if (selectedCaseManager && !matchesCaseManagerFilter(it, selectedCaseManager)) return false;
       if (statusFilter !== 'all') {
-        const st = String(it.claim_status || 'unsettled').toLowerCase();
+        const st = stLower;
         if (statusFilter === 'disputed') {
           if (!it.is_disputed && st !== 'disputed') return false;
         } else if (statusFilter === 'unsettled') {
@@ -340,9 +354,10 @@ function InvoicesView({ state }) {
         }
       }
       if (selectedEmployer && it.company_name !== selectedEmployer) return false;
-      if (searchQuery.trim()) {
+      if (hasSearch) {
         const q = searchQuery.toLowerCase();
-        const hay = `${it.candidate_name} ${it.candidate_ref} ${it.company_name} ${it.claim_ref} ${it.milestone_title} ${it.dispute_ref} ${it.claim_status}`.toLowerCase();
+        const invNosStr = (it.invoiced_nos || []).join(' ');
+        const hay = `${it.candidate_name} ${it.candidate_ref} ${it.company_name} ${it.claim_ref} ${it.milestone_title} ${it.dispute_ref} ${it.claim_status} ${invNosStr}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -767,9 +782,10 @@ function InvoicesView({ state }) {
                   value={invoiceCountFilter}
                   onChange={e => setInvoiceCountFilter(e.target.value)}
                 >
-                  <option value="all">All Items</option>
                   <option value="uninvoiced">Uninvoiced (0x)</option>
+                  <option value="unpaid">Unpaid (Incl. Invoiced)</option>
                   <option value="invoiced">Invoiced (1x+)</option>
+                  <option value="all">All Items</option>
                 </select>
               </div>
 
