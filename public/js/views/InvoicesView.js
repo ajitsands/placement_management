@@ -575,7 +575,7 @@ function InvoicesView({ state }) {
         <td style="padding:8px;border:1px solid #cbd5e1;font-family:monospace;">${it.candidate_ref || ''}</td>
         <td style="padding:8px;border:1px solid #cbd5e1;">${it.company_name || ''}</td>
         <td style="padding:8px;border:1px solid #cbd5e1;">${it.milestone_title || ''} (${it.claim_ref || ''})</td>
-        <td style="padding:8px;border:1px solid #cbd5e1;">${it.due_date || ''}</td>
+        <td style="padding:8px;border:1px solid #cbd5e1;">${it.due_date ? (window.formatAppDate ? window.formatAppDate(it.due_date) : it.due_date) : ''}</td>
         <td style="padding:8px;border:1px solid #cbd5e1;text-align:right;font-weight:700;">${currency} ${Number(it.amount_bhd || 0).toFixed(3)}</td>
       </tr>
     `).join('');
@@ -1445,7 +1445,7 @@ function InvoicesView({ state }) {
                           <td style={{ padding: '0.45rem 0.6rem', fontWeight: 700 }}>{it.candidate_name}</td>
                           <td style={{ padding: '0.45rem 0.6rem', fontFamily: 'var(--font-mono)' }}>{it.candidate_ref}</td>
                           <td style={{ padding: '0.45rem 0.6rem' }}>{it.company_name}</td>
-                          <td style={{ padding: '0.45rem 0.6rem' }}>{it.due_date}</td>
+                          <td style={{ padding: '0.45rem 0.6rem' }}>{window.formatAppDate ? window.formatAppDate(it.due_date) : it.due_date}</td>
                           <td style={{ padding: '0.45rem 0.6rem', textAlign: 'right', fontWeight: 700 }}>{Number(it.amount_bhd).toFixed(3)}</td>
                         </tr>
                       ))}
@@ -1503,7 +1503,7 @@ function InvoicesView({ state }) {
                       <td style={{ padding: '0.5rem', fontWeight: 700 }}>{it.candidate_name}</td>
                       <td style={{ padding: '0.5rem', fontFamily: 'var(--font-mono)' }}>{it.candidate_ref}</td>
                       <td style={{ padding: '0.5rem' }}>{it.company_name}</td>
-                      <td style={{ padding: '0.5rem' }}>{it.due_date}</td>
+                      <td style={{ padding: '0.5rem' }}>{window.formatAppDate ? window.formatAppDate(it.due_date) : it.due_date}</td>
                       <td style={{ padding: '0.5rem', textAlign: 'right', fontWeight: 700 }}>{Number(it.amount_bhd || 0).toFixed(3)}</td>
                     </tr>
                   ))}
